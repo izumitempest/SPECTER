@@ -1,0 +1,49 @@
+{
+  "claim": "box_size == 0 ('extends to EOF') is valid for a standalone MP4 but wrong for a carved candidate: the parser equates raw-image EOF/cap with MP4 EOF and claims the entire safety cap at HIGH confidence, masking later files.",
+  "code": "mp4.py:39-40 (size==0 -> high) and mp4.py:41-48 (invalid box -> low)",
+  "methodology_note": "Image must be strictly larger than the safety cap. My first reproduction used a ~5 KiB image and wrongly concluded the parser only claimed to EOF.",
+  "safety_cap": 52428800,
+  "image_bytes": 62914560,
+  "results": [
+    {
+      "case": "A: exact chain at raw-image EOF",
+      "actual_bytes": 27,
+      "recovered": 27,
+      "confidence": "low",
+      "equals_cap": false
+    },
+    {
+      "case": "B: valid MP4 at offset 0, 60 MiB image",
+      "actual_bytes": 27,
+      "recovered": 52428800,
+      "confidence": "high",
+      "equals_cap": true
+    },
+    {
+      "case": "C: valid MP4 at offset 512, 60 MiB image",
+      "actual_bytes": 27,
+      "recovered": 52428800,
+      "confidence": "high",
+      "equals_cap": true
+    },
+    {
+      "case": "D: chain then non-zero invalid box data",
+      "actual_bytes": 27,
+      "recovered": 52428800,
+      "confidence": "low",
+      "equals_cap": true
+    },
+    {
+      "case": "E: scanner run, PNG planted mid-image",
+      "actual_bytes": 27,
+      "recovered": 52428800,
+      "confidence": "high",
+      "equals_cap": true,
+      "png_offset": 26214400,
+      "png_recovered": false
+    }
+  ],
+  "environment": {
+    "python": "3.14.8"
+  }
+}

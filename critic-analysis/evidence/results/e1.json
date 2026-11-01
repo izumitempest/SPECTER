@@ -1,0 +1,62 @@
+{
+  "claim": "Cap-bounded low-confidence fallbacks advance the cursor by the full 50 MiB safety cap, so files whose intervals intersect the span are never scanned. Byte-exact = type AND offset AND length AND bytes.",
+  "environment": {
+    "python": "3.14.8",
+    "safety_cap": 52428800,
+    "alignment": 512,
+    "window": 134217728
+  },
+  "methodology": {
+    "byte_exact_definition": "type == planted AND offset == planted AND length == len(planted) AND bytes match",
+    "masking_metric": "half-open interval intersection with the fallback span",
+    "cap_rule": "cap-bounded corpora must exceed the safety cap in image size"
+  },
+  "results": [
+    {
+      "label": "A: 30 files, 4 MiB random gaps (image > cap)",
+      "image_bytes": 125843982,
+      "image_exceeds_safety_cap": true,
+      "files_planted": 30,
+      "byte_exact_true_positives": 13,
+      "recall_pct": 43.3,
+      "correct_location_wrong_extent": 0,
+      "no_overlapping_recovery": 17,
+      "recoveries_emitted": 15,
+      "oversized_spans": 2,
+      "first_oversized_span": {
+        "type": "exe",
+        "offset": 14596608,
+        "length": 52428800,
+        "confidence": "low",
+        "equals_safety_cap": true,
+        "planted_files_intersecting_span": 12
+      }
+    },
+    {
+      "label": "B: 60 files, 64 KiB random gaps (control, image < cap)",
+      "image_bytes": 3962382,
+      "image_exceeds_safety_cap": false,
+      "files_planted": 60,
+      "byte_exact_true_positives": 60,
+      "recall_pct": 100.0,
+      "correct_location_wrong_extent": 0,
+      "no_overlapping_recovery": 0,
+      "recoveries_emitted": 60,
+      "oversized_spans": 0,
+      "first_oversized_span": null
+    },
+    {
+      "label": "C: 60 files, 8 KiB random gaps (EOF-bounded control)",
+      "image_bytes": 521742,
+      "image_exceeds_safety_cap": false,
+      "files_planted": 60,
+      "byte_exact_true_positives": 60,
+      "recall_pct": 100.0,
+      "correct_location_wrong_extent": 0,
+      "no_overlapping_recovery": 0,
+      "recoveries_emitted": 60,
+      "oversized_spans": 0,
+      "first_oversized_span": null
+    }
+  ]
+}

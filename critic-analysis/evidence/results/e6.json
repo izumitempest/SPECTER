@@ -1,0 +1,105 @@
+{
+  "claim": "Independent state/audit/bootstrap defects, each reproduced.",
+  "environment": {
+    "python": "3.14.8"
+  },
+  "checks": {
+    "audit_duplicate_columns_unverified": {
+      "verified_before_tamper": true,
+      "verified_after_tamper": true,
+      "db_columns_now": {
+        "actor": "mallory",
+        "actor_role": "admin",
+        "recorded_at": "forged"
+      },
+      "verdict": "CONFIRMED \u2014 verify() stays green while displayed attribution is forged"
+    },
+    "blobstore_read_path_traversal": {
+      "bytes_read": 6,
+      "verdict": "CONFIRMED \u2014 absolute path discards self.root"
+    },
+    "schema_version_not_enforced": {
+      "versions_after_connect": [
+        [
+          1
+        ],
+        [
+          99
+        ]
+      ],
+      "verdict": "CONFIRMED \u2014 v99 DB silently accepts v1; no migration behaviour"
+    },
+    "rerun_not_idempotent": {
+      "rows_after_one_carve": [
+        [
+          1,
+          1,
+          512,
+          69
+        ]
+      ],
+      "rows_after_two_carves": [
+        [
+          1,
+          1,
+          512,
+          69
+        ],
+        [
+          2,
+          1,
+          512,
+          69
+        ]
+      ],
+      "distinct_instances": 1,
+      "blob_refcounts": [
+        [
+          "2c902934dbaf298471502b558ef66ac177aa9a50544d88277048ba13670e8b0f",
+          2
+        ]
+      ],
+      "verdict": "CONFIRMED \u2014 re-carve inserts a duplicate artifact row and inflates refcount"
+    },
+    "zero_length_registration_accepted": {
+      "rows": [
+        {
+          "id": 1,
+          "path": "/tmp/tmp4cexr3se/empty.dd",
+          "size": 0
+        }
+      ],
+      "accessor_docstring_claim": "mmap_accessor.py:10 claims refusal \"at registration\"",
+      "verdict": "CONFIRMED \u2014 registration succeeds; only later hash/carve fails"
+    },
+    "env_example_unparseable": {
+      "error": "SPECTER_CHUNK_SIZE must be an integer, got '4194304      # 4 MiB hash chunks'",
+      "verdict": "CONFIRMED \u2014 copying .env.example to .env breaks startup"
+    },
+    "scan_window_zero": {
+      "verdict": "CONFIRMED \u2014 infinite loop; killed after 8 s timeout",
+      "code": "scanner.py:83-85 `while wstart < size: ... wstart = wend` never advances",
+      "config": "no validation for SPECTER_SCAN_WINDOW at config.py:128-131"
+    },
+    "production_init_circularity": {
+      "returncode": 1,
+      "error_tail": [
+        "    ...<2 lines>...",
+        "    ) from exc",
+        "specter.config.ConfigError: No JWT secret: set SPECTER_JWT_SECRET or run `specter init` to create /tmp/tmpp228o1qa/specter.jwt.key"
+      ],
+      "keyfile_created": false,
+      "verdict": "CONFIRMED \u2014 production `specter init` fails before write_jwt_keyfile(); the error message tells the operator to run `specter init`"
+    },
+    "keyfile_utf8_decode": {
+      "keyfile_bytes": 32,
+      "decodes_as_utf8": false,
+      "production_load_returncode": 1,
+      "production_load_error_tail": [
+        "  File \"<frozen codecs>\", line 325, in decode",
+        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0x93 in position 0: invalid start byte"
+      ],
+      "verdict": "CONFIRMED \u2014 keyfile is raw random bytes; read_text(utf-8) raises UnicodeDecodeError in production"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "claim": "The mmap is demand-paged; bytes(image.data) materialises the whole image in the heap, so peak RSS scales with image size (~2.7x).",
+  "image_bytes": 524338772,
+  "image_mib": 500.0,
+  "peak_rss_over_image_ratio": 2.72,
+  "scan_only_mb_per_s": 91.5,
+  "bytes_copy_share_of_scan_time_pct": 21.6,
+  "stages": [
+    {
+      "stage": "mmap open (spec 5/6/13 invariant)",
+      "peak_rss_mib": 15.9
+    },
+    {
+      "stage": "after bytes(image.data)",
+      "peak_rss_mib": 1015.1,
+      "seconds": 1.181
+    },
+    {
+      "stage": "after scan()",
+      "peak_rss_mib": 1015.8,
+      "seconds": 5.462
+    },
+    {
+      "stage": "after payloads materialised",
+      "peak_rss_mib": 1359.4,
+      "artifact_bytes_held_mib": 343.7
+    }
+  ]
+}

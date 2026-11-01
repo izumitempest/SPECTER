@@ -1,0 +1,30 @@
+{
+  "claim": "jpeg._fallback copies the entire 50 MiB cap per malformed candidate before calling rfind; the copy is unnecessary and unbounded by work.",
+  "code": "jpeg.py:48 -> window = bytes(buf[offset:limit]); window.rfind(...)",
+  "cap_bytes": 52428800,
+  "fixture": {
+    "entropy_bytes": 52428800,
+    "contains_ffd9": false,
+    "note": "FF D9 rewritten to FF D8 so the fallback cannot terminate at an accidental EOI; it must reach the cap."
+  },
+  "fallback_seconds": {
+    "median": 0.0676,
+    "min": 0.0616,
+    "max": 0.0767,
+    "reps": 5
+  },
+  "bounded_rfind_seconds": {
+    "median": 0.045732,
+    "min": 0.045417,
+    "max": 0.04693
+  },
+  "penalty_multiple_from_medians": 1,
+  "projected_minutes_per_gb_at_1e4_candidates": 11.3,
+  "recovery_length_bytes": 52428800,
+  "recovery_length_equals_cap": true,
+  "recovery_confidence": "low",
+  "stability_note": "Single-shot timings vary materially between machines and runs; use the median and range, not one sample.",
+  "environment": {
+    "python": "3.14.8"
+  }
+}

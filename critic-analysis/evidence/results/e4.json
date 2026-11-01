@@ -1,0 +1,73 @@
+{
+  "claim": "pe.py:44-55 mixes image-absolute and file-relative coordinates in max_end, so a PE's recovered length depends on its offset in the image: the extent decays as offset grows and finally collapses to the header-only extent.",
+  "fixture": {
+    "file_length_bytes": 1024,
+    "e_lfanew": 128,
+    "section_PointerToRawData": 512,
+    "section_SizeOfRawData": 512,
+    "declared_extent_bytes": 1024,
+    "header_only_extent_bytes": 192,
+    "note": "The project's own test fixture (tests/unit/test_formats_mm1_2.py:29-36) puts NumberOfSections in the wrong COFF field, so the parser reads n_sections == 0 and cannot detect this bug."
+  },
+  "results": [
+    {
+      "offset": 0,
+      "recovered_length": 1024,
+      "confidence": "high",
+      "correct": true
+    },
+    {
+      "offset": 1,
+      "recovered_length": 1023,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 2,
+      "recovered_length": 1022,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 16,
+      "recovered_length": 1008,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 512,
+      "recovered_length": 512,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 1024,
+      "recovered_length": 192,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 4096,
+      "recovered_length": 192,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 5000000,
+      "recovered_length": 192,
+      "confidence": "high",
+      "correct": false
+    }
+  ],
+  "summary": {
+    "offset_zero_correct": true,
+    "every_nonzero_offset_wrong": true,
+    "collapses_to_header_extent_at_or_below": 1024
+  },
+  "spec_9_2_formula": "size = max(section PointerToRawData + SizeOfRawData) + headers",
+  "parser_docstring_formula": "Size = max(section PointerToRawData + SizeOfRawData)",
+  "formula_note": "\u00a79.2 appends '+ headers'; the pe.py docstring omits it. The parser's own arithmetic satisfies neither reading consistently across offsets, which is the defect being demonstrated.",
+  "environment": {
+    "python": "3.14.8"
+  }
+}
