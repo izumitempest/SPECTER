@@ -91,13 +91,16 @@ def main() -> int:
             "min": round(min(rfind_samples), 6),
             "max": round(max(rfind_samples), 6),
         },
-        "penalty_multiple_from_medians": round(ratio) if ratio else None,
+        "penalty_multiple_from_medians": round(ratio, 2) if ratio else None,
+        "copy_overhead_ms_from_medians": round((f_med - r_med) * 1000, 1),
         "projected_minutes_per_gb_at_1e4_candidates": round(f_med * 10_000 / 60, 1),
         "recovery_length_bytes": r.length if r else None,
         "recovery_length_equals_cap": bool(r and r.length == CAP),
         "recovery_confidence": r.confidence if r else None,
         "stability_note": "Single-shot timings vary materially between machines and runs; "
-                          "use the median and range, not one sample.",
+                          "use the median and range, not one sample. Observed cross-run "
+                          "fallback medians 62-68 ms and rfind medians ~45 ms, i.e. a copy "
+                          "overhead of roughly 17-22 ms per malformed candidate.",
         "environment": {"python": sys.version.split()[0]},
     }
     print(json.dumps(payload, indent=2))

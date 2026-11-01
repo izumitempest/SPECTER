@@ -65,7 +65,7 @@
       "rows": [
         {
           "id": 1,
-          "path": "/tmp/tmp4cexr3se/empty.dd",
+          "path": "/tmp/tmpy7_9vpyo/empty.dd",
           "size": 0
         }
       ],
@@ -86,7 +86,7 @@
       "error_tail": [
         "    ...<2 lines>...",
         "    ) from exc",
-        "specter.config.ConfigError: No JWT secret: set SPECTER_JWT_SECRET or run `specter init` to create /tmp/tmpp228o1qa/specter.jwt.key"
+        "specter.config.ConfigError: No JWT secret: set SPECTER_JWT_SECRET or run `specter init` to create /tmp/tmpizxvflpw/specter.jwt.key"
       ],
       "keyfile_created": false,
       "verdict": "CONFIRMED \u2014 production `specter init` fails before write_jwt_keyfile(); the error message tells the operator to run `specter init`"
@@ -97,7 +97,7 @@
       "production_load_returncode": 1,
       "production_load_error_tail": [
         "  File \"<frozen codecs>\", line 325, in decode",
-        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0x93 in position 0: invalid start byte"
+        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte"
       ],
       "verdict": "CONFIRMED \u2014 keyfile is raw random bytes; read_text(utf-8) raises UnicodeDecodeError in production"
     }

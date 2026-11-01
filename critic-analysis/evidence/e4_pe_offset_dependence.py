@@ -67,7 +67,7 @@ def main() -> int:
     declared_extent = RAW_PTR + RAW_SIZE          # 0x400 = 1024
     header_extent = E_LFANEW + 4 + 20 + 40       # 0xC0  = 192
     rows = []
-    for off in (0, 1, 2, 16, 512, 1024, 4096, 5_000_000):
+    for off in (0, 1, 2, 16, 512, 831, 832, 1024, 4096, 5_000_000):
         r = pe.parse(b"\x00" * off + d, off, CAP)
         rows.append({"offset": off, "recovered_length": r.length,
                      "confidence": r.confidence,
@@ -98,8 +98,12 @@ def main() -> int:
         "summary": {
             "offset_zero_correct": rows[0]["correct"],
             "every_nonzero_offset_wrong": all(not r["correct"] for r in nonzero),
-            "collapses_to_header_extent_at_or_below": next(
+            "first_offset_returning_header_extent": next(
                 (r["offset"] for r in rows if r["recovered_length"] == header_extent), None),
+            "threshold_explanation": "The parser starts returning the header-only extent "
+                                     "when offset + header_extent >= raw_extent, i.e. at "
+                                     "offset = raw_extent - header_extent = 1024 - 192 = 832. "
+                                     "Offsets at or above 832 yield the 192-byte header extent.",
         },
         "spec_9_2_formula": "size = max(section PointerToRawData + SizeOfRawData) + headers",
         "parser_docstring_formula": "Size = max(section PointerToRawData + SizeOfRawData)",

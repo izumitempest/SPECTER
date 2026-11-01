@@ -32,6 +32,9 @@ def fresh_env() -> str:
     os.environ["SPECTER_DATA_DIR"] = d
     os.environ["SPECTER_DB_PATH"] = os.path.join(d, "specter.db")
     os.environ.pop("SPECTER_ENV", None)
+    # An inherited SPECTER_JWT_SECRET would change every bootstrap outcome,
+    # so remove it explicitly to keep the checks deterministic.
+    os.environ.pop("SPECTER_JWT_SECRET", None)
     return d
 
 
@@ -150,12 +153,25 @@ def check_production_init_circularity() -> None:
 
 
 def check_keyfile_utf8_decode() -> None:
-    """A keyfile written by `specter init` cannot be read back as UTF-8."""
+    """A keyfile written by `specter init` cannot be read back as UTF-8.
+
+    Deterministic by construction: the key writer is patched to return bytes
+    that are provably invalid UTF-8, rather than relying on 32 random bytes
+    happening to be invalid (which is overwhelmingly likely but not certain).
+    """
     import subprocess
+    from unittest import mock
+
     d = fresh_env()
-    cli_main(["init"])
+    os.environ.pop("SPECTER_JWT_SECRET", None)
+    known_invalid = b"\xff\x00\xff\x00" * 8          # 32 bytes, never valid UTF-8
+    with mock.patch("specter.security.secrets.token_bytes",
+                    return_value=known_invalid):
+        from specter.security import write_jwt_keyfile
+        write_jwt_keyfile(Path(d) / "specter.jwt.key")
     keyfile = Path(d) / "specter.jwt.key"
     raw = keyfile.read_bytes()
+    assert raw == known_invalid, "fixture did not take effect"
     decodes = True
     try:
         raw.decode("utf-8")

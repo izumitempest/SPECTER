@@ -41,6 +41,18 @@
       "correct": false
     },
     {
+      "offset": 831,
+      "recovered_length": 193,
+      "confidence": "high",
+      "correct": false
+    },
+    {
+      "offset": 832,
+      "recovered_length": 192,
+      "confidence": "high",
+      "correct": false
+    },
+    {
       "offset": 1024,
       "recovered_length": 192,
       "confidence": "high",
@@ -62,7 +74,8 @@
   "summary": {
     "offset_zero_correct": true,
     "every_nonzero_offset_wrong": true,
-    "collapses_to_header_extent_at_or_below": 1024
+    "first_offset_returning_header_extent": 832,
+    "threshold_explanation": "The parser starts returning the header-only extent when offset + header_extent >= raw_extent, i.e. at offset = raw_extent - header_extent = 1024 - 192 = 832. Offsets at or above 832 yield the 192-byte header extent."
   },
   "spec_9_2_formula": "size = max(section PointerToRawData + SizeOfRawData) + headers",
   "parser_docstring_formula": "Size = max(section PointerToRawData + SizeOfRawData)",

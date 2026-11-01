@@ -8,22 +8,23 @@
     "note": "FF D9 rewritten to FF D8 so the fallback cannot terminate at an accidental EOI; it must reach the cap."
   },
   "fallback_seconds": {
-    "median": 0.0676,
-    "min": 0.0616,
-    "max": 0.0767,
+    "median": 0.0609,
+    "min": 0.0587,
+    "max": 0.0641,
     "reps": 5
   },
   "bounded_rfind_seconds": {
-    "median": 0.045732,
-    "min": 0.045417,
-    "max": 0.04693
+    "median": 0.043413,
+    "min": 0.042938,
+    "max": 0.046689
   },
-  "penalty_multiple_from_medians": 1,
-  "projected_minutes_per_gb_at_1e4_candidates": 11.3,
+  "penalty_multiple_from_medians": 1.4,
+  "copy_overhead_ms_from_medians": 17.5,
+  "projected_minutes_per_gb_at_1e4_candidates": 10.1,
   "recovery_length_bytes": 52428800,
   "recovery_length_equals_cap": true,
   "recovery_confidence": "low",
-  "stability_note": "Single-shot timings vary materially between machines and runs; use the median and range, not one sample.",
+  "stability_note": "Single-shot timings vary materially between machines and runs; use the median and range, not one sample. Observed cross-run fallback medians 62-68 ms and rfind medians ~45 ms, i.e. a copy overhead of roughly 17-22 ms per malformed candidate.",
   "environment": {
     "python": "3.14.8"
   }

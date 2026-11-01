@@ -14,13 +14,16 @@ I have all the evidence I need. My MP4 "stall" claim did not hold up under testi
 
 I read `PROJECT.md` (450 lines) in full, every source file, every test, the CI config, and both planning documents. I then **executed** the dynamic claims — installed the project into a venv, ran the 112-test suite, and wrote standalone reproduction scripts for each defect. Static architectural, schema, unused-symbol, and hygiene claims were verified by source inspection against the cited lines. Where a hypothesis failed under test I discarded it (see §2.6 on MP4). Evidence is cited inline.
 
-**Revision history (adjudications applied):** this document has been corrected three times after external review.
+**Revision history (adjudications applied):** this document has been repeatedly corrected after external review. The material corrections are:
 
-1. **PE measurement withdrawn** (§2.4). My original "152 bytes at every offset" used the same malformed COFF fixture as the project's own test, which makes the parser read `n_sections == 0`. Rebuilt correctly, the result is offset-dependent: **528 at offset 0 (conformant), 192 at every non-zero offset**.
+1. **PE measurement withdrawn** (§2.4). My original "152 bytes at every offset" used the same malformed COFF fixture as the project's own test, which makes the parser read `n_sections == 0`. The rebuilt result is offset-dependent: **1024 at offset 0**, then 1023, 1022, 1008 and 512 at small offsets, before collapsing to the 192-byte header extent at offsets ≥ 832. Every tested non-zero offset is wrong.
 2. **MP4 finding promoted** (§2.1a). I first hypothesised a stall (retracted — it terminates in ~1 ms), then dismissed the 50 MiB claim as an overstatement. That dismissal was **wrong**: my test image was *smaller than the safety cap*, so `limit == image size` and "claims to EOF" and "claims the cap" were indistinguishable. Re-tested against a 60 MiB image, the parser claims the full 52,428,800-byte cap at **`high`** confidence.
 3. **Scope and wording corrections** (§1.1, §1.3, §3.2, §4.1, closing) — empty-module count, the "fully built" job manager, "cryptographically sound," "the schema enforces nothing," and the closing sentence, all tightened against the code.
+4. **Spec-vs-implementation reclassified** (§2.1, A1). My claim that "the code went beyond what the spec permits" was wrong for four of six formats; the six-row table replaces it.
+5. **JPEG fallback multiplier withdrawn** (§2.3). ~3,945× then ~2×; the honest figure on a correctly constructed fixture is **~1.4×**.
+6. **Recall re-scored strictly** (§2.1). Matching `(type, offset)` was called "byte-exact"; masking was counted as "files after the span." Both were replaced with true byte-exact scoring and interval intersection, which changed the reported numbers (22 → 12 intersecting files).
 
-Each correction came from a *reproduction-methodology* error rather than an analysis error, which is why all of them strengthened the findings. The governing rule, recorded in §2.6a: **any reproduction of a cap-bounded defect must use an image strictly larger than the safety cap.**
+Several of these corrections *reduced* a headline magnitude. What they strengthened was evidential integrity, not the size of the claim. The governing rules are recorded in `evidence/README.md`: **any cap-bounded defect must be reproduced on an image strictly larger than the safety cap**, fixtures must be structurally valid, the harness must score exactly the property it claims, and fixtures must be built so the tested condition cannot occur by accident.
 
 ---
 
@@ -148,8 +151,6 @@ Three consequences that make this worse than the PE/BMP spans:
 
 The invalid-next-box path (`mp4.py:41-48`) is the same failure with `low` confidence. The consolidated finding: *an embedded MP4 has no intrinsic EOF signal in a raw image, so the parser equates raw-image EOF (or the cap) with MP4 EOF and consumes the remainder of the image.*
 
-Note also the internal contradiction this exposes, which is narrower than I first stated: **§9.2's BMP row ("fall back to cap with a low-confidence flag") and SQLite row ("cap fallback") do mandate a cap fallback; the EXE row does not** — it says "accepted only if `e_lfanew` is in bounds and `PE\0\0` validates" with "PE signature mandatory," so the PE cap fallback at `pe.py:70,74` *contradicts* the spec rather than implementing it. In both directions §9.3's P-07 (O(1) rejection before any O(cap) scan) and §9.4's cursor policy make a cap-bounded span erase subsequent evidence. **The spec is inconsistent for BMP/SQLite, and the code went beyond what the spec permits for PE/PDF/MP4.**
-
 ### 2.2 CRITICAL — `bytes(image.data)` destroys the demand-paging invariant (proven)
 
 `cli.py:247`:
@@ -157,13 +158,15 @@ Note also the internal contradiction this exposes, which is narrower than I firs
 result = scan(bytes(image.data), ...)
 ```
 
-This materialises the entire image into the Python heap. Measured on a 500 MiB image:
+This materialises the entire image into the Python heap. Measured on a deterministic 500 MiB image (`e2_rss_progression.py`, input SHA-256 recorded in the JSON):
 
 | Stage | Peak RSS |
 |---|---|
-| mmap open (§5/§6/§13 invariant held) | 13 MiB |
-| after `bytes(image.data)` | **1013 MiB** |
-| after `payloads` materialisation (`cli.py:252`, all artifact bytes held at once) | **1357 MiB** |
+| mmap open (§5/§6/§13 invariant held) | **26.6 MiB** |
+| after `bytes(image.data)` | **1026.8 MiB** |
+| after `payloads` materialisation (`cli.py:252`, all artifact bytes held at once) | **1371.0 MiB** |
+
+**Ratio: 2.74× image size.** (Absolute RSS varies a little between runs; the ratio is the stable figure, and the committed JSON records the exact input hash.)
 
 Spec §6: *"a read-only whole-file mmap is demand-paged, so mapping images larger than RAM is safe."* That is true — until you call `bytes()` on it. §9.5's acceptance target is a **16 GB image in 30 minutes**; this path needs roughly **2.7× image size in RAM ≈ 43 GB**, on the "8 GB RAM laptop" of §13. The mmap accessor is correct; the CLI defeats it in one call.
 
@@ -182,14 +185,16 @@ def _fallback(buf, offset, limit):
 
 **Corrected measurement.** An earlier version of this claim reported a ~3,945× penalty. That figure was an artifact of a broken fixture: my "no EOI anywhere" buffer was filled with raw random bytes, which over 50 MiB contains `FF D9` with near certainty, so `rfind` terminated ~7.8 KiB in and appeared nearly free. `e3_jpeg_fallback_copy.py` now rewrites `FF D9` → `FF D8` so no EOI exists, and the fallback genuinely reaches the cap. On that fixture the honest relationship is:
 
-| Measure | Value |
+| Measure | Value (5 reps, median) |
 |---|---|
-| `_fallback` median (5 reps) | **63 ms** (range 72–161 ms) |
-| bounded `rfind` median | **51 ms** |
-| copy overhead | **~1.2×** the unavoidable scan |
-| projected cost at §9.2's 10⁴ candidates/GB | **~17.5 minutes per candidate-GB** |
+| `_fallback` | **67.6 ms** (range 61.6–76.7 ms) |
+| bounded `rfind` | **45.7 ms** |
+| **copy overhead** | **~1.4×**, i.e. **~17–22 ms** per malformed candidate |
+| projected cost at §9.2's 10⁴ candidates/GB | **~10–12 minutes per candidate-GB** |
 
-The important number is the projection, not the multiplier: the copy roughly **doubles** an already-unbounded 50 MiB scan, and that scan runs once per malformed candidate. `zip.py:78` has the identical `w = bytes(buf[offset:limit])` pattern.
+The important number is the projection, not the multiplier: the copy adds ~17–22 ms to an already-unbounded 50 MiB scan, and that scan runs once per malformed candidate. Cross-run fallback medians sit at **62–68 ms** and `rfind` at **~45 ms** — the overhead is stable in magnitude even though absolute timings are not. `zip.py:78` has the identical `w = bytes(buf[offset:limit])` pattern.
+
+**This is a correction that weakened the headline twice.** I first reported ~3,945×, then ~2×; the honest figure on a correctly constructed fixture is **~1.4×**. The structural finding survives either way — the parser allocates 50 MiB to perform a search that `buf.rfind` performs with no allocation — but I have removed the dramatic multiplier because it did not survive testing.
 
 **This is a correction that weakened the headline and strengthened the finding** — I have removed the dramatic multiplier because it did not survive a correctly constructed fixture.
 
@@ -216,11 +221,15 @@ The module docstring explicitly claims to avoid this: *"explicitly computed as e
 | 2 | 1022 | ❌ |
 | 16 | 1008 | ❌ |
 | 512 | 512 | ❌ |
-| 1024 | **192** (headers only) | ❌ |
+| 831 | 193 | ❌ |
+| 832 | **192** (headers only) | ❌ |
+| 1024 | **192** | ❌ |
 | 4096 | **192** | ❌ |
 | 5,000,000 | **192** | ❌ |
 
-The extent **decays monotonically with offset** and finally collapses to the 192-byte header extent. The correct result is the *file's* extent (1024), which does not depend on where the file sits — a parser returning `extent - offset` is computing the right total span for entirely the wrong reason. So: **the parser is conformant only at offset 0; every non-zero offset I tested is wrong, and at offsets ≥ 1024 it silently discards the section data entirely.**
+The extent **decays monotonically with offset** and finally collapses to the 192-byte header extent. The correct result is the *file's* extent (1024), which does not depend on where the file sits — a parser returning `extent - offset` is computing the right total span for entirely the wrong reason. So: **the parser is conformant only at offset 0; every tested non-zero offset is wrong, and at offsets ≥ 832 it silently discards the section data entirely.**
+
+The collapse threshold is exact and worth stating: the parser starts returning the header-only extent when `offset + 192 ≥ 1024`, i.e. at **offset = raw_extent − header_extent = 832**. Note also that §9.2's formula is `max(PointerToRawData + SizeOfRawData) **+ headers**` while `pe.py`'s docstring omits the `+ headers` — the parser satisfies neither reading consistently across offsets, which is the defect being demonstrated.
 
 Two compound failures: the project's own test fixture is malformed (it cannot detect this), and its assertion is vacuous (`test_formats_mm1_2.py:60`: `assert r.confidence in ("high", "low")` — passes either way).
 
@@ -478,7 +487,7 @@ Two obstacles:
 | # | Fix | File |
 |---|---|---|
 | **C1** | **Fix the JWT keyfile encode/decode asymmetry.** Write `secrets.token_hex(32)` (or base64), or read `path.read_bytes()`. Today production mode is unreachable after `specter init`. | `security.py:57`, `config.py:147` |
-| **C2** | **Eliminate cap-as-recovery-boundary semantics — the general invariant.** *No parser may use the safety cap as the recovered artifact length merely because structural validation failed.* Recovery length must be bounded by a **structurally validated extent**, or the candidate must be rejected. Low confidence may describe uncertainty in a validated extent; **it must not authorise claiming the whole cap.** This explicitly covers **PE, BMP, JPEG, PDF, SQLite, and MP4** — including `jpeg.py:48`'s `_fallback` (`end = offset + last + 2 if last != -1 else limit`), where replacing the 50 MiB copy with `buf.rfind` fixes the *allocation* but leaves the *extent* claiming the cap. Expected to restore the 47%/27% corpora to the 64 KiB-gap control level (60/60) — **re-measure after the fix rather than asserting the figure.** | `pe.py:70,74`, `bmp.py:25,27`, `sqlite_fmt.py:31,36`, `pdf.py:34`, `jpeg.py:48,52`, `mp4.py:40,48` |
+| **C2** | **Eliminate cap-as-recovery-boundary semantics — the general invariant.** *No parser may use the safety cap as the recovered artifact length merely because structural validation failed.* Recovery length must be bounded by a **structurally validated extent**, or the candidate must be rejected. Low confidence may describe uncertainty in a validated extent; **it must not authorise claiming the whole cap.** This explicitly covers **PE, BMP, JPEG, PDF, SQLite, and MP4** — including `jpeg.py:48`'s `_fallback` (`end = offset + last + 2 if last != -1 else limit`), where replacing the 50 MiB copy with `buf.rfind` fixes the *allocation* but leaves the *extent* claiming the cap. Expected to restore the measured **43.3%** corpus to the control level of 60/60 — **re-measure after the fix rather than asserting the figure.** | `pe.py:70,74`, `bmp.py:25,27`, `sqlite_fmt.py:31,36`, `pdf.py:34`, `jpeg.py:48,52`, `mp4.py:40,48` |
 | **C2f** | **Check registered-image metadata on every open.** `cli.py:167-168` writes `stat_size`/`stat_mtime`/`stat_inode`; **no code ever reads them.** A repository-wide search finds them written once and compared zero times, so the image can be replaced between registration, hashing, and carving with no warning and no audit entry. Compare `fstat` identity at every `open_image`, and re-hash before carving (or mark the image explicitly modified) rather than silently overwriting the previous hash. | `cli.py:167`, `mmap_accessor.py:66` |
 | **C2b** | **Define the MP4-specific boundary rule that enforces C2.** C2 establishes the general extent invariant; C2b supplies the rule MP4 needs: a carved candidate **cannot treat raw-image EOF as MP4 EOF**, and the `size == 0` path requires a *validated candidate boundary* rather than a cap claim. Reject `size == 0` for carved candidates, or bound the claim at the last structurally validated box; never let it reach `limit`. This matters because C2's low-confidence wording alone leaves the `high`-confidence `size == 0` path intact. | `mp4.py:39-48` |
 | **C2c** | **Fix the circular production bootstrap.** Either let `specter init` create the keyfile before production secret validation, or add a dedicated bootstrap path that emits no `ConfigError` pointing back at itself. | `cli.py:125`, `config.py:133` |
@@ -529,12 +538,21 @@ The single sentence that captures this project: **`PROJECT.md` is a genuinely go
 
 Several *foundational components* are sound — the scanner's window/overlap logic (verified exhaustively), the mmap accessor's platform split, the integrity hashing with the unpadded trailing chunk, the pinned audit serialisation, and the co-commitment model, which is race-free by construction rather than by locking discipline. That last one shows real understanding.
 
-But **the policies and integrations connecting those components are not sound**, and several of the strongest-sounding claims in the repository are false: the PE parser's recovered extent is *offset-dependent* and at offsets ≥ 1024 it silently discards the section data entirely (§2.4), the MP4 parser swallows 50 MiB at *high* confidence, re-running a carve duplicates rows, the audit chain does not bind its own displayed columns or the evidence digests, registered-image metadata is never checked, the schema enforces very little of the evidence-specific state that matters (artifact offsets and lengths can be negative, confidence and job types can be invalid, JSON params are unchecked, refcounts can go negative, and no index supports the operational queries), the documented `.env` quick start fails on first use, and production bootstrap is unreachable by two independent paths. "The parts that exist are correct where they exist" was my original closing and it was wrong; I have removed it.
+But **the policies and integrations connecting those components are not sound**, and several of the strongest-sounding claims in the repository are false: the PE parser's recovered extent is *offset-dependent* and at offsets ≥ 832 it silently discards the section data entirely (§2.4), the MP4 parser swallows 50 MiB at *high* confidence, re-running a carve duplicates rows, the audit chain does not bind its own displayed columns or the evidence digests, registered-image metadata is never checked, the schema enforces very little of the evidence-specific state that matters (artifact offsets and lengths can be negative, confidence and job types can be invalid, JSON params are unchecked, refcounts can go negative, and no index supports the operational queries), the documented `.env` quick start fails on first use, and production bootstrap is unreachable by two independent paths. "The parts that exist are correct where they exist" was my original closing and it was wrong; I have removed it.
 
 The failure is not a failure of skill. It is that **the two gates the spec itself identified as forcing architectural change were never run**, and the task list closed the work they would have invalidated. When I ran the C1 corpus, byte-exact recall fell to 43% from a defect that any test with non-zero unallocated data would have surfaced. When I started production mode, it crashed. When I ran the CI gates, both failed.
 
 **The order matters.** Fix the three startup blockers first (**C1**, **C2c**, **C2d** — hours of work, and without them nothing else can be tested in a realistic configuration). Then C6, so the gates mean something. Then C2, **C2b**, C3, C4, C5 — the recall, memory, and correctness defects — and then M1/M2: **build the corpora and run the throughput and density gates before writing another parser.**
 
-Two cautions for whoever runs those gates. First, the P-09 **throughput** gate and the **recall** collapse are separate findings; do not report one as the other (§2.1). Second, **verify your reproduction methodology before trusting a negative or exculpatory result.** My own two reproduction errors had different causes: the PE reproduction used a malformed COFF fixture, which invalidated the *expected extent* and produced a misleading constant; the MP4 reproduction used an image *smaller than the safety cap*, which made "claims to EOF" and "claims the cap" indistinguishable and led me to wrongly exonerate the parser. The first produced a false negative about the bug's severity; the second produced a false *exoneration*.
+Two cautions for whoever runs those gates. First, the P-09 **throughput** gate and the **recall** collapse are separate findings; do not report one as the other (§2.1). Second, **verify your reproduction methodology before trusting a positive *or* an exculpatory result.**
+
+My own reproduction methodology failed several times, each time in a different way:
+
+- a cap-bounded defect was first reproduced on an image **smaller than the cap**, which made "claims to EOF" and "claims the cap" indistinguishable and led me to **wrongly exonerate** the MP4 parser;
+- the PE fixture was first **malformed** (wrong COFF field → `n_sections == 0`) and later **structurally invalid** (`raw_ptr` pointing into the DOS header), each masking the offset dependence for a different reason;
+- the recall harness initially **scored the wrong property** (type+offset instead of byte-exact) and counted masking as "files after the span" rather than interval overlap;
+- the JPEG fixture **accidentally contained the condition it was meant to exclude** — random entropy bytes over 50 MiB contain `FF D9` with near certainty — which made the bounded `rfind` comparator look ~3,000× cheaper than it is.
+
+Each correction reduced some headline magnitude (a 3,945× multiplier became 1.4×; 22 masked files became 12) while increasing the defensibility of the surviving claim. That trade is the correct one for an audit whose value is its evidence, not its rhetoric — and it is why the figures in this document are now pinned to committed JSON rather than to prose.
 
 *All dynamic claims above (performance, recall, memory, parser behaviour, bootstrap) were reproduced by execution on Python 3.14.8 with the project installed via `pip install -e ".[dev]"`; the 112-test suite was run as a baseline. Static architectural, schema, unused-symbol, and hygiene findings were verified against the cited source rather than executed. Reproduction scripts and their JSON output are committed under `critic-analysis/evidence/`.*

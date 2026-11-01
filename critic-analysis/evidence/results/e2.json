@@ -1,28 +1,32 @@
 {
   "claim": "The mmap is demand-paged; bytes(image.data) materialises the whole image in the heap, so peak RSS scales with image size (~2.7x).",
-  "image_bytes": 524338772,
+  "input_sha256": "04cbc10edb1195dfd420572d43f6f5b8fe3d3ea57a3368febd3d964024c4ec86",
+  "input_note": "regenerate the identical image with --generate-mib; the seed, gap size and PNG payload are pinned in this file",
+  "input_hash_note": "hashed in 8 MiB chunks so the probe does not itself allocate an image-sized buffer and distort the measurement",
+  "image_bytes": 524288084,
   "image_mib": 500.0,
-  "peak_rss_over_image_ratio": 2.72,
-  "scan_only_mb_per_s": 91.5,
-  "bytes_copy_share_of_scan_time_pct": 21.6,
+  "peak_rss_mib_at_payloads_stage": 1370.2,
+  "peak_rss_over_image_ratio": 2.74,
+  "scan_only_mb_per_s": 88.7,
+  "bytes_copy_share_of_scan_time_pct": 3.9,
   "stages": [
     {
       "stage": "mmap open (spec 5/6/13 invariant)",
-      "peak_rss_mib": 15.9
+      "peak_rss_mib": 26.1
     },
     {
       "stage": "after bytes(image.data)",
-      "peak_rss_mib": 1015.1,
-      "seconds": 1.181
+      "peak_rss_mib": 1026.1,
+      "seconds": 0.218
     },
     {
       "stage": "after scan()",
-      "peak_rss_mib": 1015.8,
-      "seconds": 5.462
+      "peak_rss_mib": 1026.5,
+      "seconds": 5.639
     },
     {
       "stage": "after payloads materialised",
-      "peak_rss_mib": 1359.4,
+      "peak_rss_mib": 1370.2,
       "artifact_bytes_held_mib": 343.7
     }
   ]

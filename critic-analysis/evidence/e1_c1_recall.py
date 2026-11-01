@@ -3,8 +3,8 @@
 Plants structurally valid files at 512-aligned offsets, separated by RANDOM
 (non-zero) 'unallocated' data, and scores BYTE-EXACT recall.
 
-METHODOLOGY RULES enforced here (both were violated in an earlier version of
-this script and both corrections strengthened the findings):
+METHODOLOGY RULES enforced here (three were violated in an earlier version of
+this script; all three corrections changed the reported numbers):
 
 1. Byte-exact means type AND offset AND length AND bytes. Matching only
    (type, offset) would count a correct location with a wrong extent as a

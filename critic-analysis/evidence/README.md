@@ -19,9 +19,9 @@ $P e2_rss_progression.py --image /path/to/image.dd --json results/e2.json
 | Script | Report section | What it proves |
 |---|---|---|
 | `e1_c1_recall.py` | §2.1 | **Byte-exact** recall collapses to **43.3%** on a cap-above-cap corpus; masking counted by interval intersection |
-| `e2_rss_progression.py` | §2.2 | Peak RSS follows image size (**2.72×**); mmap alone is ~16 MiB |
-| `e3_jpeg_fallback_copy.py` | §2.3 | `jpeg._fallback` copies the whole 50 MiB cap per malformed candidate (~2× the unavoidable scan; ~17.5 min/GB at 10⁴ candidates) |
-| `e4_pe_offset_dependence.py` | §2.4 | PE recovery is **1024 at offset 0 only**; extent decays with offset (1023/1022/1008/512) and collapses to 192 at offsets ≥ 1024 |
+| `e2_rss_progression.py` | §2.2 | Peak RSS follows image size (**2.74×**); mmap alone is ~27 MiB. Generates its own deterministic input and records its SHA-256 |
+| `e3_jpeg_fallback_copy.py` | §2.3 | `jpeg._fallback` copies the whole 50 MiB cap per malformed candidate: **~1.4×** the unavoidable scan, a **~17–22 ms** copy overhead, **~10–12 min/GB** at 10⁴ candidates |
+| `e4_pe_offset_dependence.py` | §2.4 | PE recovery is **1024 at offset 0 only**; extent decays with offset (1023/1022/1008/512) and collapses to 192 at offsets ≥ **832** (= raw_extent − header_extent) |
 | `e5_mp4_cap_claim.py` | §2.1a | MP4 claims the full safety cap at `high` confidence, masking later files |
 | `e6_state_and_bootstrap.py` | §3.1, §3.5, §4.2, §4.6, §4.7 | Nine checks: audit columns unverified; blob traversal; schema version ignored; re-run duplicates; zero-length registration; `.env.example` unparseable; `scan_window=0` infinite loop; production-init circularity; keyfile UTF-8 failure |
 
@@ -51,5 +51,7 @@ $P e2_rss_progression.py --image /path/to/image.dd --json results/e2.json
    number: ~17.5 minutes per candidate-GB at 10⁴ candidates.
 
 Every one of these was a reproduction-methodology failure, not an analysis
-failure — and every correction made the findings *stronger and more defensible*,
-not weaker.
+failure. Several corrections *reduced* a headline magnitude — the JPEG copy
+penalty went from ~3,000× to ~1.4×, and the masked-file count from 22 to 12 —
+while increasing the defensibility of the surviving claim. What got stronger was
+the evidential integrity, not the size of the number.
