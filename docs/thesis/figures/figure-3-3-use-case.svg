@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="900" viewBox="0 0 1080 900">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6472"/></marker></defs>
+<rect width="1080" height="900" fill="#ffffff"/>
+<text x="540.0" y="30" font-family="DejaVu Sans" font-size="22" font-weight="bold" text-anchor="middle" fill="#111111">Figure 3.3  Use-case diagram</text>
+<text x="540.0" y="54" font-family="DejaVu Sans" font-size="15" text-anchor="middle" fill="#555555">Solid ellipses: implemented    Dashed ellipses: proposed</text>
+<rect x="330" y="40" width="700" height="820" rx="10" fill="#f2f4f8" stroke="#9aa4b2" stroke-width="1.5"/>
+<text x="680.0" y="64" font-family="DejaVu Sans" font-size="18" font-weight="bold" text-anchor="middle" fill="#111111">SPECTER</text>
+<ellipse cx="660" cy="140" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="660" y="135.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-1 Initialise</text>
+<text x="660" y="154.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">environment</text>
+<ellipse cx="660" cy="240" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="660" y="245.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-2 Register image</text>
+<ellipse cx="660" cy="340" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="660" y="345.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-3 Hash image</text>
+<ellipse cx="660" cy="440" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="660" y="445.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-4 Carve image</text>
+<ellipse cx="660" cy="540" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="660" y="545.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-5 List artefacts</text>
+<ellipse cx="660" cy="640" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="660" y="645.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-6 Verify audit chain</text>
+<ellipse cx="660" cy="740" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="660" y="735.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-7 Export case</text>
+<text x="660" y="754.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">manifest</text>
+<ellipse cx="660" cy="840" rx="220" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="660" y="835.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-8 Search and filter</text>
+<text x="660" y="854.5" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">artefacts</text>
+<ellipse cx="920" cy="290" rx="190" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="920" y="295.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-9 Run queued job</text>
+<ellipse cx="920" cy="740" rx="200" ry="44" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="920" y="745.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">UC-10 Prove artefact</text>
+<circle cx="140" cy="336" r="16" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<line x1="140" y1="352" x2="140" y2="386" stroke="#333333" stroke-width="2"/>
+<line x1="118" y1="364" x2="162" y2="364" stroke="#333333" stroke-width="2"/>
+<line x1="140" y1="386" x2="122" y2="414" stroke="#333333" stroke-width="2"/>
+<line x1="140" y1="386" x2="158" y2="414" stroke="#333333" stroke-width="2"/>
+<text x="140" y="436" font-family="DejaVu Sans" font-size="18" font-weight="bold" text-anchor="middle" fill="#111111">Examiner</text>
+<text x="140" y="456" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">single analyst, CLI</text>
+<circle cx="140" cy="656" r="16" fill="#ffffff" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+<line x1="140" y1="672" x2="140" y2="706" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+<line x1="118" y1="684" x2="162" y2="684" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+<line x1="140" y1="706" x2="122" y2="734" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+<line x1="140" y1="706" x2="158" y2="734" stroke="#333333" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="140" y="756" font-family="DejaVu Sans" font-size="18" font-weight="bold" text-anchor="middle" fill="#111111">System</text>
+<text x="140" y="776" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">proposed worker</text>
+<line x1="190" y1="400" x2="440" y2="140" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="190" y1="400" x2="440" y2="240" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="190" y1="400" x2="440" y2="340" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="190" y1="400" x2="440" y2="440" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="190" y1="400" x2="440" y2="540" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="190" y1="430" x2="440" y2="640" stroke="#5a6472" stroke-width="1.6" stroke-dasharray="6 4"/>
+<line x1="190" y1="430" x2="440" y2="740" stroke="#5a6472" stroke-width="1.6" stroke-dasharray="6 4"/>
+<line x1="190" y1="430" x2="440" y2="840" stroke="#5a6472" stroke-width="1.6" stroke-dasharray="6 4"/>
+<line x1="190" y1="720" x2="825" y2="330" stroke="#5a6472" stroke-width="1.6" stroke-dasharray="6 4"/>
+<line x1="190" y1="750" x2="820" y2="780" stroke="#5a6472" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="540.0" y="880" font-family="DejaVu Sans" font-size="14" text-anchor="middle" fill="#555555">All implemented use cases run from the command line; UC-6 to UC-10 have no command handler yet</text>
+</svg>

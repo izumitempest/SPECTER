@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1150" viewBox="0 0 1240 1150">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6472"/></marker></defs>
+<rect width="1240" height="1150" fill="#ffffff"/>
+<text x="620.0" y="30" font-family="DejaVu Sans" font-size="22" font-weight="bold" text-anchor="middle" fill="#111111">Figure 3.4  Data model, schema v1</text>
+<text x="620.0" y="54" font-family="DejaVu Sans" font-size="15" text-anchor="middle" fill="#555555">Bold columns are primary or foreign keys</text>
+<rect x="60" y="90" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="60" y="90" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="230.0" y="111" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">users</text>
+<text x="74" y="140" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="74" y="159" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">username  UNIQUE</text>
+<text x="74" y="178" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">password_hash</text>
+<text x="74" y="197" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">role  (CHECK)</text>
+<text x="74" y="216" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">created_at</text>
+<rect x="460" y="90" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="460" y="90" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="630.0" y="111" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">cases</text>
+<text x="474" y="140" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="474" y="159" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">name  UNIQUE</text>
+<text x="474" y="178" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">status  (CHECK)</text>
+<text x="474" y="197" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">created_by  users.id</text>
+<text x="474" y="216" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">created_at, updated_at</text>
+<rect x="860" y="90" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="860" y="90" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="1030.0" y="111" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">case_members</text>
+<text x="874" y="140" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">user_id *  users.id</text>
+<text x="874" y="159" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id *  cases.id</text>
+<text x="874" y="178" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">role_in_case  (CHECK)</text>
+<rect x="60" y="300" width="340" height="225" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="60" y="300" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="230.0" y="321" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">images</text>
+<text x="74" y="350" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="74" y="369" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id  cases.id</text>
+<text x="74" y="388" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">path, size</text>
+<text x="74" y="407" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">whole_image_sha256</text>
+<text x="74" y="426" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">chunk_size, chunks_path</text>
+<text x="74" y="445" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">chunks_file_sha256</text>
+<text x="74" y="464" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">verified_copy_path</text>
+<text x="74" y="483" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">stat_size, stat_mtime, stat_inode</text>
+<text x="74" y="502" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">registered_at</text>
+<text x="230.0" y="515" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">file statistics are stored but never compared</text>
+<rect x="460" y="300" width="340" height="190" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="460" y="300" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="630.0" y="321" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">jobs</text>
+<text x="474" y="350" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="474" y="369" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id  cases.id</text>
+<text x="474" y="388" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">type, params (JSON)</text>
+<text x="474" y="407" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">status  (CHECK constraint)</text>
+<text x="474" y="426" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">submitted_by  users.id</text>
+<text x="474" y="445" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">created_at, started_at,</text>
+<text x="474" y="464" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">finished_at, error</text>
+<text x="630.0" y="480" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">written by the carve path, not consulted</text>
+<rect x="860" y="300" width="340" height="215" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="860" y="300" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="1030.0" y="321" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">audit_entries</text>
+<text x="874" y="350" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="874" y="369" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id  cases.id</text>
+<text x="874" y="388" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">seq  UNIQUE (case_id, seq)</text>
+<text x="874" y="407" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">prev_hash</text>
+<text x="874" y="426" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">payload  (the JSON that is hashed)</text>
+<text x="874" y="445" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">entry_hash</text>
+<text x="874" y="464" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">actor, actor_role</text>
+<text x="874" y="483" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">recorded_at</text>
+<text x="1030.0" y="505" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">entry_hash covers the payload, not the digest columns</text>
+<rect x="60" y="545" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="60" y="545" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="230.0" y="566" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">artifacts</text>
+<text x="74" y="595" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="74" y="614" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">image_id  images.id</text>
+<text x="74" y="633" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">type, offset, length</text>
+<text x="74" y="652" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">confidence</text>
+<text x="74" y="671" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">content_sha256  blobs.sha256</text>
+<text x="74" y="690" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">entropy_profile, flags</text>
+<text x="74" y="709" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">carved_at</text>
+<text x="230.0" y="703" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">one row per accepted recovery</text>
+<rect x="460" y="545" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="460" y="545" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="630.0" y="566" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">blobs</text>
+<text x="474" y="595" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">sha256 *  (content address)</text>
+<text x="474" y="614" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">storage_path</text>
+<text x="474" y="633" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">size</text>
+<text x="474" y="652" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">refcount  (starts at 1)</text>
+<text x="474" y="671" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">status  active | lost</text>
+<text x="630.0" y="703" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">recovered bytes are stored by digest</text>
+<rect x="860" y="545" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="860" y="545" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="1030.0" y="566" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">loose_files</text>
+<text x="874" y="595" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="874" y="614" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id  cases.id</text>
+<text x="874" y="633" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">filename, sha256</text>
+<text x="874" y="652" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">signature</text>
+<text x="874" y="671" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">mismatch_flag</text>
+<text x="874" y="690" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">imported_at</text>
+<rect x="60" y="735" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="60" y="735" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="230.0" y="756" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">triage_findings</text>
+<text x="74" y="785" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="74" y="804" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">artifact_id  artifacts.id</text>
+<text x="74" y="823" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">kind, offset, length</text>
+<text x="74" y="842" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">detail</text>
+<rect x="460" y="735" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="460" y="735" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="630.0" y="756" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">manifests</text>
+<text x="474" y="785" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">id</text>
+<text x="474" y="804" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">case_id  cases.id</text>
+<text x="474" y="823" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">exported_at</text>
+<text x="474" y="842" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">image_roots</text>
+<text x="474" y="861" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">audit_head, audit_seq</text>
+<text x="474" y="880" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">tool_version</text>
+<text x="630.0" y="893" font-family="DejaVu Sans" font-size="12" font-style="italic" text-anchor="middle" fill="#555555">proposed: manifest export is not implemented</text>
+<rect x="860" y="735" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="860" y="735" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="1030.0" y="756" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">schema_version</text>
+<text x="874" y="785" font-family="DejaVu Sans" font-size="14" font-weight="bold" text-anchor="start" fill="#111111">version</text>
+<text x="874" y="804" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">written once at connect</text>
+<text x="874" y="823" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">no migration runner exists</text>
+<rect x="60" y="925" width="340" height="168" rx="6" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<rect x="60" y="925" width="340" height="30" rx="6" fill="#e8edf5" stroke="#333333" stroke-width="2"/>
+<text x="230.0" y="946" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">chunk sidecar file</text>
+<text x="74" y="975" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">JSON sidecar, not a table</text>
+<text x="74" y="994" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">chunk offset and digest per 4 MiB chunk</text>
+<text x="74" y="1013" font-family="DejaVu Sans" font-size="14" text-anchor="start" fill="#333333">stores the per-chunk SHA-256 values</text>
+<line x1="400" y1="174" x2="460" y2="174" stroke="#5a6472" stroke-width="1.6"/>
+<text x="410" y="168" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">1</text>
+<text x="450" y="188" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">n</text>
+<line x1="800" y1="174" x2="860" y2="174" stroke="#5a6472" stroke-width="1.6"/>
+<text x="810" y="168" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">1</text>
+<text x="850" y="188" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">n</text>
+<line x1="520" y1="258" x2="380" y2="298" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="700" y1="258" x2="620" y2="298" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="760" y1="258" x2="980" y2="298" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="200" y1="525" x2="200" y2="543" stroke="#5a6472" stroke-width="1.6"/>
+<text x="210" y="519" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">1</text>
+<text x="190" y="557" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">n</text>
+<line x1="400" y1="620" x2="460" y2="620" stroke="#5a6472" stroke-width="1.6"/>
+<text x="410" y="614" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">1</text>
+<text x="450" y="634" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">n</text>
+<line x1="180" y1="713" x2="180" y2="733" stroke="#5a6472" stroke-width="1.6"/>
+<text x="190" y="707" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">1</text>
+<text x="170" y="747" font-family="DejaVu Sans" font-size="13" text-anchor="start" fill="#5a6472">n</text>
+<line x1="1030" y1="515" x2="1030" y2="543" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="880" y1="713" x2="620" y2="733" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="60" y1="430" x2="40" y2="430" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="40" y1="430" x2="40" y2="1009" stroke="#5a6472" stroke-width="1.6"/>
+<line x1="40" y1="1009" x2="60" y2="1009" stroke="#5a6472" stroke-width="1.6"/>
+<text x="620.0" y="1130" font-family="DejaVu Sans" font-size="14" text-anchor="middle" fill="#555555">One case holds many images, each image holds many artifacts, each artifact refers to one blob, and each case holds one audit chain</text>
+</svg>

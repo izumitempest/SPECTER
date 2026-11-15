@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="1120" viewBox="0 0 820 1120">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6472"/></marker></defs>
+<rect width="820" height="1120" fill="#ffffff"/>
+<text x="410.0" y="30" font-family="DejaVu Sans" font-size="22" font-weight="bold" text-anchor="middle" fill="#111111">Figure 3.2  Operational flow of a carving session</text>
+<text x="410.0" y="54" font-family="DejaVu Sans" font-size="15" text-anchor="middle" fill="#555555">Solid: implemented    Dashed: proposed</text>
+<rect x="110.0" y="70" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="96.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">1. specter init</text>
+<text x="300.0" y="125.0" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">data directory, schema v1, audit keyfile</text>
+<rect x="110.0" y="160" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="186.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">2. specter image add</text>
+<text x="300.0" y="215.0" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">images row, verified copy, file statistics</text>
+<rect x="110.0" y="250" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="267.5" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">3. specter hash</text>
+<text x="300.0" y="296.5" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">whole-image SHA-256, 4 MiB chunk digests, sidecar</text>
+<text x="300.0" y="313.5" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">file</text>
+<rect x="110.0" y="340" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="366.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">4. specter carve</text>
+<text x="300.0" y="395.0" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">open image with mmap, scan window</text>
+<polygon points="300,422.0 450.0,470 300,518.0 150.0,470" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300" y="466.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">Parser accepts the</text>
+<text x="300" y="486.0" font-family="DejaVu Sans" font-size="17" font-weight="bold" text-anchor="middle" fill="#111111">candidate?</text>
+<rect x="150" y="545" width="300" height="56" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="569.0" font-family="DejaVu Sans" font-size="16" font-weight="bold" text-anchor="middle" fill="#111111">Recovery record: type, offset,</text>
+<text x="300.0" y="589.0" font-family="DejaVu Sans" font-size="16" font-weight="bold" text-anchor="middle" fill="#111111">length, confidence</text>
+<rect x="110.0" y="625" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="652.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">Stage temporary blob, compute</text>
+<text x="300.0" y="675.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">artifact SHA-256</text>
+<rect x="110" y="715" width="380" height="150" rx="8" fill="#fdf6e3" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="739.5" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">One SQLite transaction</text>
+<text x="300.0" y="768.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">BEGIN IMMEDIATE</text>
+<text x="300.0" y="786.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">blobs row (refcount 1)</text>
+<text x="300.0" y="804.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">artifacts row</text>
+<text x="300.0" y="822.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">audit entry per artifact</text>
+<text x="300.0" y="840.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">job_finished entry</text>
+<text x="300.0" y="858.5" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">COMMIT</text>
+<rect x="110.0" y="890" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="904.5" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">Rename staged file to its content</text>
+<text x="300.0" y="927.5" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">address</text>
+<text x="300.0" y="956.5" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">blobs/ sha256 hex, post-commit rename</text>
+<rect x="110.0" y="975" width="380" height="62" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="300.0" y="1001.0" font-family="DejaVu Sans" font-size="19" font-weight="bold" text-anchor="middle" fill="#111111">5. specter list</text>
+<text x="300.0" y="1030.0" font-family="DejaVu Sans" font-size="14" font-style="italic" text-anchor="middle" fill="#555555">type, offset, length, confidence</text>
+<line x1="300" y1="132" x2="300" y2="160" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="222" x2="300" y2="250" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="312" x2="300" y2="340" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="402" x2="300" y2="420" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="518" x2="300" y2="545" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="601" x2="300" y2="625" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="687" x2="300" y2="715" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="865" x2="300" y2="890" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="300" y1="952" x2="300" y2="975" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="450" y1="470" x2="636" y2="470" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="636" y="438" width="168" height="66" rx="8" fill="#ffffff" stroke="#333333" stroke-width="2"/>
+<text x="720.0" y="467.0" font-family="DejaVu Sans" font-size="15" font-weight="bold" text-anchor="middle" fill="#111111">Reject, advance one</text>
+<text x="720.0" y="486.0" font-family="DejaVu Sans" font-size="15" font-weight="bold" text-anchor="middle" fill="#111111">byte</text>
+<line x1="720" y1="438" x2="720" y2="371" stroke="#5a6472" stroke-width="2" marker-end="url(#ah)"/>
+<text x="724" y="290" font-family="DejaVu Sans" font-size="15" font-style="italic" text-anchor="middle" fill="#555555">rescan</text>
+<text x="300" y="1082" font-family="DejaVu Sans" font-size="14" text-anchor="middle" fill="#555555">Transaction boundary: audit entries are committed with the rows they describe</text>
+</svg>
