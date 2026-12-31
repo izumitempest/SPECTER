@@ -314,6 +314,10 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             heading="Not found", crumbs="", status_code=404,
         )
 
+    def _case_exists(conn: sqlite3.Connection, case_id: int) -> bool:
+        row = conn.execute("SELECT 1 FROM cases WHERE id = ?", (case_id,)).fetchone()
+        return row is not None
+
     def _deny_if_no_case_access(
         conn: sqlite3.Connection,
         request: Request,
@@ -516,7 +520,7 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             images = data.list_images(conn, case_id)
         except LookupError:
             return _render(request, templates, "not-found.html", active="cases",
-                           heading="Case not found", crumbs="Cases / not found")
+                           heading="Case not found", crumbs="Cases / not found", status_code=404)
         finally:
             conn.close()
         return _render(request, templates, "case_detail.html", active="cases",
@@ -547,6 +551,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                     request, templates, "not-found.html", active="cases",
                     heading="Not found", crumbs="", status_code=404,
                 )
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             image_id = register_image(
                 conn, settings=settings, case_id=case_id, source=path,
                 copy=bool(keep_copy), actor=str(user["username"]),
@@ -576,7 +582,7 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 "SELECT id, path, size, case_id FROM images WHERE id = ?", (image_id,)
             ).fetchone()
             if row is None:
-                return _redirect("/", "No such image.")
+                return _not_found(request, active="artifacts")
             case_id = int(row["case_id"])
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
@@ -615,7 +621,7 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 "SELECT id, path, size, case_id FROM images WHERE id = ?", (image_id,)
             ).fetchone()
             if row is None:
-                return _redirect("/", "No such image.")
+                return _not_found(request, active="artifacts")
             case_id = int(row["case_id"])
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
@@ -736,6 +742,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                     request, templates, "not-found.html", active="cases",
                     heading="Not found", crumbs="", status_code=404,
                 )
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             result = data.import_loose_file(
                 conn, case_id, path,
                 actor=str(user["username"]), actor_role=str(user["role"]),
@@ -762,6 +770,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
                 return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             loose_files = data.list_loose_files(conn, case_id)
         finally:
             conn.close()
@@ -781,6 +791,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
                 return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             findings = data.list_triage_findings(conn, case_id)
         finally:
             conn.close()
@@ -804,14 +816,11 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             from specter.jobs.manager import submit
             user = _session_user(request, conn)
             assert user is not None
-            case_row = conn.execute(
-                "SELECT id FROM cases WHERE id = ?", (case_id,)
-            ).fetchone()
-            if case_row is None:
-                return _redirect(f"/cases/{case_id}", "Case not found")
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
                 return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             if not case_auth.can_edit(user):
                 return _render(
                     request, templates, "not-found.html", active="cases",
@@ -844,7 +853,7 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             job = data.get_job(conn, job_id)
             if job is None:
                 return _render(request, templates, "not-found.html", active="jobs",
-                               heading="Job not found", crumbs="Jobs / not found")
+                               heading="Job not found", crumbs="Jobs / not found", status_code=404)
             denied = _deny_if_no_case_access(conn, request, user, int(job["case_id"]))
             if denied is not None:
                 return denied
@@ -876,7 +885,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             assert user is not None
             if row is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             case_id = int(row["case_id"])
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
@@ -885,7 +895,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             artifacts = data.list_artifacts(conn, case_id=case_id, image_id=image_id, limit=10000)
             if not artifacts:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="No artifacts", crumbs="Artifacts / not found")
+                               heading="No artifacts", crumbs="Artifacts / not found",
+                               status_code=404)
 
             # Serve all artifacts as a concatenated blob (for download)
 
@@ -926,7 +937,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             result = data.serve_artifact(conn, artifact_id)
             if result is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
             denied = _deny_if_no_case_access(conn, request, user, int(result["case_id"]))
             if denied is not None:
                 return denied
@@ -941,7 +953,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 )
             if not blob_path.exists():
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
 
             # Read and serve the blob bytes
             data_bytes = blob_path.read_bytes()
@@ -962,7 +975,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 detail = data.artifact_detail(conn, artifact_id)
             except LookupError:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
             artifact_case = int(detail["artifact"]["case_id"])
             denied = _deny_if_no_case_access(conn, request, user, artifact_case)
             if denied is not None:
@@ -1015,7 +1029,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             assert user is not None
             if row is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             case_id = int(row["case_id"])
             denied = _deny_if_no_case_access(conn, request, user, case_id)
             if denied is not None:
@@ -1024,7 +1039,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 fat_data = data.fat_matches(conn, case_id, image_id)
             except LookupError:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             return _render(request, templates, "fat_names.html", active="artifacts",
                            heading="FAT name matches",
                            crumbs=f"Cases / {case_id} / Image {image_id}",
@@ -1048,7 +1064,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
             ).fetchone()
             if artifact_row is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
             denied = _deny_if_no_case_access(conn, request, user, int(artifact_row["case_id"]))
             if denied is not None:
                 return denied
@@ -1056,7 +1073,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 proof_data = data.artifact_proof(conn, artifact_id)
             except LookupError:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
         finally:
             conn.close()
         return _render(request, templates, "proof.html", active="artifacts",

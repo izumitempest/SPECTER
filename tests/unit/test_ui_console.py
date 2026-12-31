@@ -272,8 +272,9 @@ def test_settings_page_lists_proposed_components(client):
 
 
 def test_unknown_case_renders_not_found(client):
+    # An unknown case is a 404, not a 200 with the not-found page (audit 0042).
     page = client.get("/cases/9999")
-    assert page.status_code == 200
+    assert page.status_code == 404
     assert "not found" in page.text.lower()
 
 
