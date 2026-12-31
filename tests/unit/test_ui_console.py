@@ -478,3 +478,27 @@ def test_triage_search_regex(client, seeded, tmp_path):
     page = client.get(f"/cases/{case_id}/triage-findings")
     assert page.status_code == 200
     assert "PNG" in page.text
+
+
+def test_manifest_export_renders_integrity_roots(client, seeded) -> None:
+    """Manifest page exports per-image roots and chain head (7.3)."""
+    case_id = seeded["case_id"]
+    page = client.get(f"/cases/{case_id}/manifest")
+    assert page.status_code == 200
+    assert "Case Integrity Manifest" in page.text
+    assert "Manifest Hash" in page.text
+    assert "Audit Head" in page.text
+    assert "Audit Seq" in page.text
+
+
+def test_manifest_verify_posts_and_redirects(client, seeded) -> None:
+    """Verify manifest POST re-exports, verifies, and redirects (7.3)."""
+    case_id = seeded["case_id"]
+    result = client.post(f"/cases/{case_id}/manifest/verify", follow_redirects=False)
+    assert result.status_code == 303
+
+
+def test_manifest_unknown_case_returns_404(client, seeded) -> None:
+    """Manifest for a nonexistent case returns 404, not 200 (12)."""
+    page = client.get("/cases/99999/manifest")
+    assert page.status_code == 404
