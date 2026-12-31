@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in — SPECTER console</title>
+    <link rel="stylesheet" href="/static/specter.css" />
+  </head>
+  <body>
+    <main class="login-card">
+      <div class="login-card__mark">SPECTER<span>offline forensic triage</span></div>
+      <h1 class="login-card__title">Sign in</h1>
+      <p class="note">This console runs on this machine. Accounts are provisioned
+        locally with <code>specter init</code> or <code>specter set-password</code>.</p>
+      {% if notice %}<div class="notice" role="status">{{ notice }}</div>{% endif %}
+      {% if error %}<div class="notice chip--crit" role="alert">{{ error }}</div>{% endif %}
+      <form method="post" action="/login" class="login-card__form">
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" required autocomplete="username" autofocus />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="button" type="submit">Sign in</button>
+      </form>
+    </main>
+  </body>
+</html>

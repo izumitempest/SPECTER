@@ -44,8 +44,16 @@ vertical slice: `init` → `image` → `hash` → `carve` → `list`.
 
 ```bash
 pip install -e ".[ui]"     # fastapi, jinja2, uvicorn, python-multipart
+specter init               # first run: creates the analyst account + prints a one-time password
 specter serve              # binds 127.0.0.1:8765 by default
 ```
+
+Sign in at `/login`. `specter init` generates a random one-time password for
+the `analyst` account (or reads `SPECTER_ANALYST_PASSWORD`), prints it once,
+and stores only its argon2id hash. Change it later with
+`specter set-password`. Sessions are 8 h JWT cookies; sign-out is on every
+page. There is no password reset flow — with a lost password, run
+`specter set-password` on the host.
 
 The console renders the same data the command line writes: cases, images with
 their digests and artifact counts, the recovered-artifact table, a hex view of
@@ -55,8 +63,11 @@ run time. Design decisions are in `docs/design/ui-design-plan.md`.
 
 Boundaries, stated on the pages themselves:
 
-- **No login, no roles.** The console is a single-analyst offline tool; the bind
-  address is the boundary, so `--host` defaults to `127.0.0.1`.
+- **Sign-in required.** Passwords are argon2id hashes verified at login,
+  sessions are JWT httponly cookies (`SameSite=Lax`), double-submit CSRF on every mutating
+  route, token-bucket rate limit on `/login`, and case-scoped authorization —
+  cross-case access returns 404, and reviewer accounts are read-only. Serve
+  wider than `127.0.0.1` only behind your own TLS terminator.
 - **No background jobs.** Carving runs inside the request that starts it.
 - **Recovered bytes are never opened as their own type.** The artifact page
   serves hex and text only, because a recovered file is attacker-controlled

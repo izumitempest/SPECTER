@@ -21,10 +21,11 @@
           <a href="/settings" {% if active == "settings" %}aria-current="page"{% endif %}>Settings</a>
         </nav>
         <p class="rail__note">
-          Runs on this machine only. Bind address is set with
-          <code>--host</code>; the default is 127.0.0.1. There is no login: the
-          console is a single-analyst tool and it is not hardened for a shared
-          network.
+          Sign in with the account provisioned on this machine
+          (<code>specter init</code> / <code>specter set-password</code>).
+          Bind address is set with <code>--host</code>; the default is
+          127.0.0.1. The console enforces argon2id sign-in and case-scoped
+          access; serve wider only behind your own TLS terminator.
         </p>
       </aside>
 
@@ -34,7 +35,13 @@
             <h1>{{ heading }}</h1>
             <div class="topbar__crumbs">{{ crumbs }}</div>
           </div>
-          <div class="button-row">{% block actions %}{% endblock %}</div>
+          <div class="button-row">
+            {% block actions %}{% endblock %}
+            <form class="inline" method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+              <button class="button button--quiet" type="submit">Sign out</button>
+            </form>
+          </div>
         </header>
 
         <div class="content">

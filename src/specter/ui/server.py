@@ -12,10 +12,11 @@ Boundaries this module keeps on purpose:
 - Recovered bytes are shown as hex and text, never as their native type. A
   recovered file is attacker-controlled bytes, so the console serves no content
   type a browser would render (spec §11).
-- No authentication and no user management. The project is a single-analyst
-  offline tool. A login page without a session store and a password policy would
-  be decoration, so it is not added; the bind address is the boundary instead,
-  and it defaults to 127.0.0.1.
+- Authentication is required (spec §12, P-12). Sign-in is argon2id against
+  the users table, sessions are JWT cookies, mutating routes enforce a
+  double-submit CSRF token, and case-scoped authorization returns 404 for
+  cross-case access. The bind address still defaults to 127.0.0.1; on a shared
+  host, bind wide only behind your own TLS terminator.
 - No build step, no JavaScript framework, no web font, no CDN. The console has to
   run on a workstation with no route to the internet.
 - Carving runs in the request that starts it. There is no background worker, so
@@ -24,20 +25,23 @@ Boundaries this module keeps on purpose:
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import re
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote, urlsplit
 
-from fastapi import FastAPI, Form, Request, Response
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from specter.api import auth as authn
+from specter.api import deps as case_auth
 from specter.audit import writer
 from specter.carve import runner
 from specter.carve.runner import CarveError
@@ -73,7 +77,7 @@ PROPOSED_COMPONENTS = (
     ("Blob garbage collection", "store/gc.py",
      "Library + tests implemented (two-phase); no CLI surface; refcounts are maintained."),
     ("User accounts and roles", "spec §11, §12",
-     "The console has no login; the module docstring says why."),
+     "Implemented — login required; argon2id; case-scoped authorization (404 not 403)."),
 )
 
 
@@ -119,6 +123,7 @@ def _render(
             "crumbs": crumbs,
             "notice": request.query_params.get("notice"),
             "error": request.query_params.get("error"),
+            "csrf_token": request.cookies.get(authn.CSRF_COOKIE, ""),
             **context,
         },
     ))
@@ -238,6 +243,28 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         )
         if host_only and not loopback:
             return PlainTextResponse("Host header rejected.", status_code=403)
+
+        # Public surface: the login page and static assets are reachable
+        # without a session; everything else requires one (§12).
+        public = (
+            request.url.path == "/login"
+            or request.url.path.startswith("/static/")
+        )
+        if not public:
+            session_conn = _conn(settings)
+            try:
+                user = authn.session_user(
+                    session_conn, settings,
+                    request.cookies.get(authn.ACCESS_TOKEN_COOKIE),
+                )
+            finally:
+                session_conn.close()
+            if user is None:
+                return RedirectResponse(
+                    "/login?notice=" + quote("Sign in to continue."),
+                    status_code=303,
+                )
+
         if request.method == "POST":
             origin = request.headers.get("origin")
             fetch_site = (request.headers.get("sec-fetch-site") or "").lower()
@@ -273,6 +300,124 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     finally:
         reap_conn.close()
 
+    def _session_user(
+        request: Request, conn: sqlite3.Connection
+    ) -> dict[str, Any] | None:
+        row = authn.session_user(
+            conn, settings, request.cookies.get(authn.ACCESS_TOKEN_COOKIE)
+        )
+        return {key: row[key] for key in row.keys()} if row is not None else None  # noqa: SIM118  (Row iterates values, not keys)
+
+    def _not_found(request: Request, active: str = "cases") -> Response:
+        return _render(
+            request, templates, "not-found.html", active=active,
+            heading="Not found", crumbs="", status_code=404,
+        )
+
+    def _case_exists(conn: sqlite3.Connection, case_id: int) -> bool:
+        row = conn.execute("SELECT 1 FROM cases WHERE id = ?", (case_id,)).fetchone()
+        return row is not None
+
+    def _deny_if_no_case_access(
+        conn: sqlite3.Connection,
+        request: Request,
+        user: Mapping[str, Any],
+        case_id: int,
+    ) -> Response | None:
+        """None when the user may see the case, else a 404 render (§12)."""
+        if not case_auth.has_case_access(conn, user=user, case_id=case_id):
+            return _render(
+                request, templates, "not-found.html", active="cases",
+                heading="Not found", crumbs="", status_code=404,
+            )
+        return None
+
+    async def require_csrf(request: Request) -> None:
+        """Double-submit CSRF check for mutating routes (§12)."""
+        cookie = request.cookies.get(authn.CSRF_COOKIE)
+        form = None
+        try:
+            form = await request.form()
+        except Exception:
+            form = None
+        token = request.headers.get(authn.CSRF_HEADER)
+        if token is None and form is not None:
+            form_token = form.get(authn.CSRF_FORM_FIELD)
+            token = str(form_token) if form_token is not None else None
+        if (
+            not cookie
+            or not token
+            or not hmac.compare_digest(str(token), str(cookie))
+        ):
+            raise HTTPException(status_code=403, detail="CSRF token missing or invalid")
+
+    # -------------------------------------------------------------- auth
+
+    @app.get("/login")
+    def login_page(request: Request) -> Response:
+        probe = _conn(settings)
+        try:
+            user = _session_user(request, probe)
+        finally:
+            probe.close()
+        if user is not None:
+            return RedirectResponse("/", status_code=303)
+        return _render(
+            request, templates, "login.html", heading="Sign in",
+            crumbs="",
+        )
+
+    @app.post("/login")
+    def login_submit(
+        request: Request,
+        username: str = Form(...),
+        password: str = Form(...),
+    ) -> Response:
+        client = request.client.host if request.client else "unknown"
+        bucket_key = f"login:{client}:{username}"
+        if not authn.rate_limiter.check(bucket_key):
+            return _render(
+                request, templates, "login.html", heading="Sign in", crumbs="",
+                status_code=429,
+                error="Too many attempts — wait a minute and try again.",
+            )
+        conn = _conn(settings)
+        try:
+            needs_rotation = authn.password_needs_rotation(conn, username)
+            result = None if needs_rotation else authn.authenticate(
+                conn, settings, username, password
+            )
+        finally:
+            conn.close()
+        if needs_rotation:
+            _log.warning("login refused for %r: legacy placeholder hash", username)
+            return _render(
+                request, templates, "login.html", heading="Sign in", crumbs="",
+                status_code=401,
+                error=("This account still uses the legacy placeholder password. "
+                       "Run `specter set-password` on the host, then sign in."),
+            )
+        if result is None:
+            return _render(
+                request, templates, "login.html", heading="Sign in", crumbs="",
+                status_code=401, error="Invalid username or password.",
+            )
+        authn.rate_limiter.reset(bucket_key)
+        response = RedirectResponse("/", status_code=303)
+        authn.set_auth_cookies(
+            response,
+            access_token=result.access_token,
+            csrf_token=result.csrf_token,
+            secure=settings.env == "production",
+        )
+        return response
+
+    @app.post("/logout")
+    def logout(request: Request, _csrf: None = Depends(require_csrf)) -> RedirectResponse:
+        response = RedirectResponse("/login", status_code=303)
+        authn.clear_auth_cookies(response)
+        return response
+
     # -------------------------------------------------------------- overview
 
     @app.get("/")
@@ -287,7 +432,11 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 error="The case database could not be opened — see the server log.",
             )
         try:
+            user = _session_user(request, conn)
+            allowed = case_auth.authorized_case_ids(conn, user=user) if user else set()
             cases = data.list_cases(conn)
+            if allowed is not None:
+                cases = [c for c in cases if int(c["id"]) in allowed]
             case_rows = [data.case_summary(conn, case["id"]) for case in cases]
             view = data.settings_summary(conn, str(settings.data_dir))
         finally:
@@ -303,46 +452,49 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     def cases_page(request: Request) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            allowed = case_auth.authorized_case_ids(conn, user=user) if user else set()
             cases = data.list_cases(conn)
+            if allowed is not None:
+                cases = [c for c in cases if int(c["id"]) in allowed]
         finally:
             conn.close()
         return _render(request, templates, "cases.html", active="cases",
                        heading="Cases", cases=cases)
 
     @app.post("/cases")
-    def create_case(name: str = Form(...)) -> RedirectResponse:
+    def create_case(
+        request: Request,
+        name: str = Form(...),
+        _csrf: None = Depends(require_csrf),
+    ) -> RedirectResponse:
         name = name.strip()
         if not _SAFE_TOKEN.match(name):
             return _redirect("/cases", "Case names use letters, digits, dot, underscore, dash.")
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None  # middleware already gated
             existing = conn.execute("SELECT id FROM cases WHERE name = ?", (name,)).fetchone()
             if existing is not None:
                 return _redirect("/cases", f"Case {name!r} already exists.")
             conn.execute("BEGIN IMMEDIATE")
             try:
-                analyst = conn.execute(
-                    "SELECT id FROM users WHERE username = ?", (runner.CLI_USER,)
-                ).fetchone()
-                analyst_id = int(analyst["id"]) if analyst else None
-                if analyst_id is None:
-                    cur = conn.execute(
-                        "INSERT INTO users (username, password_hash, role, created_at)"
-                        " VALUES (?, ?, 'examiner', datetime('now'))",
-                        (runner.CLI_USER, "cli-local"),
-                    )
-                    analyst_id = int(cur.lastrowid or 0)
                 cur = conn.execute(
                     "INSERT INTO cases (name, status, created_by, created_at, updated_at)"
                     " VALUES (?, 'open', ?, datetime('now'), datetime('now'))",
-                    (name, analyst_id),
+                    (name, int(user["id"])),
                 )
                 case_id = int(cur.lastrowid or 0)
+                case_auth.add_case_member(
+                    conn, user_id=int(user["id"]), case_id=case_id,
+                    role_in_case="examiner",
+                )
                 writer.append(
                     conn,
                     case_id=case_id,
-                    actor=runner.CLI_USER,
-                    actor_role=runner.CLI_ROLE,
+                    actor=str(user["username"]),
+                    actor_role=str(user["role"]),
                     action="case_created",
                     target={"case": case_id},
                     data={"name": name},
@@ -359,11 +511,16 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     def case_detail(request: Request, case_id: int) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None  # middleware already gated
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
             summary = data.case_summary(conn, case_id)
             images = data.list_images(conn, case_id)
         except LookupError:
             return _render(request, templates, "not-found.html", active="cases",
-                           heading="Case not found", crumbs="Cases / not found")
+                           heading="Case not found", crumbs="Cases / not found", status_code=404)
         finally:
             conn.close()
         return _render(request, templates, "case_detail.html", active="cases",
@@ -373,15 +530,32 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/cases/{case_id}/images")
     def register_image_route(
-        case_id: int, path: str = Form(...), keep_copy: str | None = Form(default=None)
-    ) -> RedirectResponse:
+        request: Request,
+        case_id: int,
+        path: str = Form(...),
+        keep_copy: str | None = Form(default=None),
+        _csrf: None = Depends(require_csrf),
+    ) -> Response:
         path = path.strip()
         if not path:
             return _redirect(f"/cases/{case_id}", "An image needs a path.")
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not case_auth.can_edit(user):
+                return _render(
+                    request, templates, "not-found.html", active="cases",
+                    heading="Not found", crumbs="", status_code=404,
+                )
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             image_id = register_image(
-                conn, settings=settings, case_id=case_id, source=path, copy=bool(keep_copy)
+                conn, settings=settings, case_id=case_id, source=path,
+                copy=bool(keep_copy), actor=str(user["username"]),
             )
         except EvidenceError as exc:
             _log.warning("image registration refused: %s", exc)
@@ -395,16 +569,33 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     # ------------------------------------------------------------------ hash
 
     @app.post("/images/{image_id}/hash")
-    def hash_image_route(image_id: int) -> Response:
+    def hash_image_route(
+        request: Request,
+        image_id: int,
+        _csrf: None = Depends(require_csrf),
+    ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
             row = conn.execute(
                 "SELECT id, path, size, case_id FROM images WHERE id = ?", (image_id,)
             ).fetchone()
             if row is None:
-                return _redirect("/", "No such image.")
+                return _not_found(request, active="artifacts")
             case_id = int(row["case_id"])
-            outcome = hash_image(conn, settings=settings, case_id=case_id, image_row=row)
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not case_auth.can_edit(user):
+                return _render(
+                    request, templates, "not-found.html", active="cases",
+                    heading="Not found", crumbs="", status_code=404,
+                )
+            outcome = hash_image(
+                conn, settings=settings, case_id=case_id, image_row=row,
+                actor=str(user["username"]), actor_role=str(user["role"]),
+            )
         except EvidenceError as exc:
             _log.warning("image hashing failed: %s", exc)
             return _redirect(f"/cases/{row['case_id'] if row is not None else ''}",
@@ -417,17 +608,32 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     # ----------------------------------------------------------------- carve
 
     @app.post("/images/{image_id}/carve")
-    def carve_image_route(image_id: int) -> Response:
+    def carve_image_route(
+        request: Request,
+        image_id: int,
+        _csrf: None = Depends(require_csrf),
+    ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
             row = conn.execute(
                 "SELECT id, path, size, case_id FROM images WHERE id = ?", (image_id,)
             ).fetchone()
             if row is None:
-                return _redirect("/", "No such image.")
+                return _not_found(request, active="artifacts")
             case_id = int(row["case_id"])
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not case_auth.can_edit(user):
+                return _render(
+                    request, templates, "not-found.html", active="cases",
+                    heading="Not found", crumbs="", status_code=404,
+                )
             outcome = runner.carve_image(
-                conn, settings=settings, case_id=case_id, image_row=row
+                conn, settings=settings, case_id=case_id, image_row=row,
+                actor=str(user["username"]), actor_role=str(user["role"]),
             )
         except CarveError as exc:
             _log.warning("carving failed: %s", exc)
@@ -448,10 +654,18 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                        confidence: str | None = None, known: str | None = None) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            allowed = case_auth.authorized_case_ids(conn, user=user)
+            if case is not None and not case_auth.has_case_access(conn, user=user, case_id=case):
+                return _not_found(request)
             cases = data.list_cases(conn)
+            if allowed is not None:
+                cases = [c for c in cases if int(c["id"]) in allowed]
             artifacts = data.list_artifacts(
                 conn, case_id=case, type_filter=type or None,
                 confidence=confidence or None, limit=PAGE_LIMIT,
+                allowed_case_ids=allowed,
             )
         finally:
             conn.close()
@@ -472,24 +686,34 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            allowed = case_auth.authorized_case_ids(conn, user=user)
             cases = data.list_cases(conn)
+            if allowed is not None:
+                cases = [c for c in cases if int(c["id"]) in allowed]
             results = None
             error = None
             if literal or regex:
-                literals = (
-                    [line.strip().encode() for line in literal.splitlines() if line.strip()]
-                    if literal else None
-                )
-                patterns = [regex] if regex else None
-                try:
-                    results = data.search_artifacts(
-                        conn, case_id=case or 0,
-                        literals=literals, patterns=patterns,
-                        blob_root=_blobs_root(settings),
+                if case is None:
+                    error = "Choose a case to search."
+                elif not case_auth.has_case_access(conn, user=user, case_id=case):
+                    return _not_found(request)
+                else:
+                    literals = (
+                        [line.strip().encode() for line in literal.splitlines() if line.strip()]
+                        if literal else None
                     )
-                except ValueError as exc:
-                    results = None
-                    error = str(exc)
+                    patterns = [regex] if regex else None
+                    try:
+                        results = data.search_artifacts(
+                            conn, case_id=case,
+                            literals=literals, patterns=patterns,
+                            blob_root=_blobs_root(settings),
+                        )
+                    except ValueError as exc:
+                        results = None
+                        error = str(exc)
         finally:
             conn.close()
         return _render(request, templates, "search.html", active="artifacts",
@@ -504,10 +728,26 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         case_id: int,
         path: str = Form(...),
+        _csrf: None = Depends(require_csrf),
     ) -> Response:
         conn = _conn(settings)
         try:
-            result = data.import_loose_file(conn, case_id, path)
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not case_auth.can_edit(user):
+                return _render(
+                    request, templates, "not-found.html", active="cases",
+                    heading="Not found", crumbs="", status_code=404,
+                )
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
+            result = data.import_loose_file(
+                conn, case_id, path,
+                actor=str(user["username"]), actor_role=str(user["role"]),
+            )
         except EvidenceError as exc:
             conn.close()
             return _redirect(f"/cases/{case_id}",
@@ -525,6 +765,13 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             loose_files = data.list_loose_files(conn, case_id)
         finally:
             conn.close()
@@ -539,6 +786,13 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
             findings = data.list_triage_findings(conn, case_id)
         finally:
             conn.close()
@@ -554,22 +808,25 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         case_id: int = Form(...),
         type: str = Form(...),
         image_id: int | None = Form(None),
+        _csrf: None = Depends(require_csrf),
     ) -> Response:
         """Submit a hash or carve job (§4, M4-4)."""
         conn = _conn(settings)
         try:
             from specter.jobs.manager import submit
-            case_row = conn.execute(
-                "SELECT id FROM cases WHERE id = ?", (case_id,)
-            ).fetchone()
-            if case_row is None:
-                return _redirect(f"/cases/{case_id}", "Case not found")
-            analyst = conn.execute(
-                "SELECT id FROM users WHERE username = ?", (runner.CLI_USER,)
-            ).fetchone()
-            if analyst is None:
-                return _redirect(f"/cases/{case_id}",
-                                 "No analyst account — run `specter init`.")
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not _case_exists(conn, case_id):
+                return _not_found(request)
+            if not case_auth.can_edit(user):
+                return _render(
+                    request, templates, "not-found.html", active="cases",
+                    heading="Not found", crumbs="", status_code=404,
+                )
+            analyst = user
             params = {"image_id": image_id} if image_id else {}
             job_id = submit(
                 conn, case_id=case_id, type=type, params=params,
@@ -591,10 +848,15 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
             job = data.get_job(conn, job_id)
             if job is None:
                 return _render(request, templates, "not-found.html", active="jobs",
-                               heading="Job not found", crumbs="Jobs / not found")
+                               heading="Job not found", crumbs="Jobs / not found", status_code=404)
+            denied = _deny_if_no_case_access(conn, request, user, int(job["case_id"]))
+            if denied is not None:
+                return denied
             # Get case name for breadcrumbs
             case_row = conn.execute(
                 "SELECT name FROM cases WHERE id = ?", (job["case_id"],)
@@ -619,15 +881,22 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 "SELECT i.path, i.case_id FROM images i WHERE i.id = ?",
                 (image_id,),
             ).fetchone()
+            user = _session_user(request, conn)
+            assert user is not None
             if row is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             case_id = int(row["case_id"])
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
 
             artifacts = data.list_artifacts(conn, case_id=case_id, image_id=image_id, limit=10000)
             if not artifacts:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="No artifacts", crumbs="Artifacts / not found")
+                               heading="No artifacts", crumbs="Artifacts / not found",
+                               status_code=404)
 
             # Serve all artifacts as a concatenated blob (for download)
 
@@ -663,10 +932,16 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         """Serve a single artifact's blob bytes with path containment."""
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
             result = data.serve_artifact(conn, artifact_id)
             if result is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
+            denied = _deny_if_no_case_access(conn, request, user, int(result["case_id"]))
+            if denied is not None:
+                return denied
 
             artifact_id_val = result["id"]
             blob_path = _contained(settings, result["storage_path"])
@@ -678,7 +953,8 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 )
             if not blob_path.exists():
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
 
             # Read and serve the blob bytes
             data_bytes = blob_path.read_bytes()
@@ -693,11 +969,18 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     def artifact_detail(request: Request, artifact_id: int) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
             try:
                 detail = data.artifact_detail(conn, artifact_id)
             except LookupError:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
+            artifact_case = int(detail["artifact"]["case_id"])
+            denied = _deny_if_no_case_access(conn, request, user, artifact_case)
+            if denied is not None:
+                return denied
             detail["audit"] = _audit_for_artifact(
                 conn, detail["artifact"]["case_id"],
                 detail["artifact"]["offset"], detail["artifact"]["length"],
@@ -742,15 +1025,22 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 "SELECT i.id, i.path, i.case_id FROM images i WHERE i.id = ?",
                 (image_id,),
             ).fetchone()
+            user = _session_user(request, conn)
+            assert user is not None
             if row is None:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             case_id = int(row["case_id"])
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
             try:
                 fat_data = data.fat_matches(conn, case_id, image_id)
             except LookupError:
                 return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Image not found", crumbs="Artifacts / not found")
+                               heading="Image not found", crumbs="Artifacts / not found",
+                               status_code=404)
             return _render(request, templates, "fat_names.html", active="artifacts",
                            heading="FAT name matches",
                            crumbs=f"Cases / {case_id} / Image {image_id}",
@@ -765,18 +1055,26 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     def proof_page(request: Request, artifact_id: int) -> Response:
         conn = _conn(settings)
         try:
-            try:
-                proof_data = data.artifact_proof(conn, artifact_id)
-            except LookupError:
-                return _render(request, templates, "not-found.html", active="artifacts",
-                               heading="Artifact not found", crumbs="Artifacts / not found")
-            # Get artifact info for breadcrumbs
+            user = _session_user(request, conn)
+            assert user is not None
             artifact_row = conn.execute(
                 "SELECT a.id, a.type, a.offset, a.length, i.case_id"
                 " FROM artifacts a JOIN images i ON i.id = a.image_id WHERE a.id = ?",
                 (artifact_id,),
             ).fetchone()
-            _ = int(artifact_row["case_id"]) if artifact_row else None
+            if artifact_row is None:
+                return _render(request, templates, "not-found.html", active="artifacts",
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
+            denied = _deny_if_no_case_access(conn, request, user, int(artifact_row["case_id"]))
+            if denied is not None:
+                return denied
+            try:
+                proof_data = data.artifact_proof(conn, artifact_id)
+            except LookupError:
+                return _render(request, templates, "not-found.html", active="artifacts",
+                               heading="Artifact not found", crumbs="Artifacts / not found",
+                               status_code=404)
         finally:
             conn.close()
         return _render(request, templates, "proof.html", active="artifacts",
@@ -793,7 +1091,14 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
     def audit_page(request: Request, case: int | None = None) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            allowed = case_auth.authorized_case_ids(conn, user=user)
             cases = data.list_cases(conn)
+            if allowed is not None:
+                cases = [c for c in cases if int(c["id"]) in allowed]
+            if case is not None and not case_auth.has_case_access(conn, user=user, case_id=case):
+                return _not_found(request)
             entries: list[dict[str, Any]] = []
             chain_report = None
             if case is not None:
@@ -812,9 +1117,18 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                        selected_case=case, chain_report=chain_report)
 
     @app.post("/audit/verify")
-    def verify_audit(case: int = Form(...)) -> RedirectResponse:
+    def verify_audit(
+        request: Request,
+        case: int = Form(...),
+        _csrf: None = Depends(require_csrf),
+    ) -> Response:
         conn = _conn(settings)
         try:
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case)
+            if denied is not None:
+                return denied
             report = writer.verify(conn, case)
         finally:
             conn.close()

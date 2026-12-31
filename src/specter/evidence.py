@@ -47,6 +47,7 @@ def register_image(
     source: str | Path,
     copy: bool = False,
     actor: str = CLI_USER,
+    actor_role: str = CLI_ROLE,
 ) -> int:
     """Register a local image in a case and return its id.
 
@@ -99,7 +100,7 @@ def register_image(
             conn,
             case_id=case_id,
             actor=actor,
-            actor_role=CLI_ROLE,
+            actor_role=actor_role,
             action="image_registered",
             target={"image": image_id},
             data={"path": target_path, "size": st.st_size, "copy": bool(copy)},
@@ -122,6 +123,7 @@ def hash_image(
     case_id: int,
     image_row: sqlite3.Row,
     actor: str = CLI_USER,
+    actor_role: str = CLI_ROLE,
 ) -> dict[str, object]:
     """Hash a registered image and store its chunk sidecar.
 
@@ -166,7 +168,7 @@ def hash_image(
             conn,
             case_id=case_id,
             actor=actor,
-            actor_role=CLI_ROLE,
+            actor_role=actor_role,
             action="hash_computed",
             target={"image": image_id},
             config_snapshot={"chunk_size": acquisition.chunk_size},
@@ -281,6 +283,7 @@ def import_loose_file(
     case_id: int,
     source: str | Path,
     actor: str = CLI_USER,
+    actor_role: str = CLI_ROLE,
 ) -> int:
     """Import a loose file into a case and return its id.
 
@@ -336,7 +339,7 @@ def import_loose_file(
             conn,
             case_id=case_id,
             actor=actor,
-            actor_role=CLI_ROLE,
+            actor_role=actor_role,
             action="loose_file_imported",
             target={"case": case_id},
             config_snapshot={},
@@ -369,6 +372,7 @@ def persist_triage_findings(
     artifact_id: int,
     findings: list[TriageFinding],
     actor: str = CLI_USER,
+    actor_role: str = CLI_ROLE,
 ) -> int:
     """Persist TriageFinding rows for an artifact (§10.3, §15).
 
@@ -393,7 +397,7 @@ def persist_triage_findings(
             conn,
             case_id=case_id,
             actor=actor,
-            actor_role=CLI_ROLE,
+            actor_role=actor_role,
             action="triage_findings_recorded",
             target={"case": case_id, "artifact": artifact_id},
             config_snapshot={},
@@ -410,7 +414,7 @@ def persist_triage_findings(
         conn,
         case_id=case_id,
         actor=actor,
-        actor_role=CLI_ROLE,
+        actor_role=actor_role,
         action="triage_findings_recorded",
         target={"case": case_id, "artifact": artifact_id},
         config_snapshot={},

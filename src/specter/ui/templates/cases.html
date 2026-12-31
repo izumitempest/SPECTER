@@ -8,6 +8,7 @@
       <span class="note">A case groups images, their artifacts, and one audit chain.</span>
     </div>
     <form method="post" action="/cases">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <div class="field">
         <label for="name">Case name</label>
         <input id="name" name="name" required maxlength="128"

@@ -15,6 +15,8 @@ the same transaction (§8c co-commitment).
 from __future__ import annotations
 
 import argparse
+import os
+import secrets
 import sqlite3
 import sys
 from pathlib import Path
@@ -35,7 +37,7 @@ from specter.evidence import (
 )
 from specter.fs.fat import FatError
 from specter.fs.match import match_image, summary
-from specter.security import write_jwt_keyfile
+from specter.security import hash_password, write_jwt_keyfile
 from specter.triage.search import search_artifact
 
 #: Local single-analyst identity used by the CLI (M0; auth hardens in M4).
@@ -101,29 +103,118 @@ def _image_row(conn: sqlite3.Connection, case_id: int, image: str) -> sqlite3.Ro
     return cast(sqlite3.Row, row)
 
 
-def _analyst_id(conn: sqlite3.Connection) -> int:
-    row = conn.execute("SELECT id FROM users WHERE username = ?", (CLI_USER,)).fetchone()
-    return int(row["id"])
-
-
 def cmd_init(args: argparse.Namespace) -> int:
     settings = _settings()
     data_dir = _data_dir(settings)
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "cases").mkdir(exist_ok=True)
 
+    from specter.api.auth import PLACEHOLDER_HASH
+
     conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
     conn.execute("BEGIN IMMEDIATE")
+    generated_password: str | None = None
+    placeholder_warning = False
     try:
-        conn.execute("INSERT OR IGNORE INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'examiner', datetime('now'))", (CLI_USER, "cli-local"))  # noqa: E501
-        conn.execute("INSERT OR IGNORE INTO cases (name, status, created_by, created_at, updated_at) VALUES ('default', 'open', ?, datetime('now'), datetime('now'))", (_analyst_id(conn),))  # noqa: E501
+        analyst = conn.execute(
+            "SELECT id, password_hash FROM users WHERE username = ?", (CLI_USER,)
+        ).fetchone()
+        if analyst is None:
+            analyst_password = os.environ.get("SPECTER_ANALYST_PASSWORD")
+            if analyst_password:
+                if len(analyst_password) < 12:
+                    conn.execute("ROLLBACK")
+                    raise SystemExit(
+                        "SPECTER_ANALYST_PASSWORD must be at least 12 characters")
+            else:
+                generated_password = secrets.token_urlsafe(18)
+                analyst_password = generated_password
+            conn.execute(
+                "INSERT INTO users (username, password_hash, role, created_at)"
+                " VALUES (?, ?, 'examiner', datetime('now'))",
+                (CLI_USER, hash_password(analyst_password)),
+            )
+            analyst_id = int(conn.execute(
+                "SELECT id FROM users WHERE username = ?", (CLI_USER,)
+            ).fetchone()["id"])
+        else:
+            analyst_id = int(analyst["id"])
+            placeholder_warning = str(analyst["password_hash"]) == PLACEHOLDER_HASH
+
+        conn.execute("INSERT OR IGNORE INTO cases (name, status, created_by, created_at, updated_at) VALUES ('default', 'open', ?, datetime('now'), datetime('now'))", (analyst_id,))  # noqa: E501
+        case_row = conn.execute("SELECT id FROM cases WHERE name = 'default'").fetchone()
+        conn.execute(
+            "INSERT INTO case_members (user_id, case_id, role_in_case) VALUES (?, ?, 'examiner')"
+            " ON CONFLICT(user_id, case_id) DO NOTHING",
+            (analyst_id, int(case_row["id"])),
+        )
         conn.execute("COMMIT")
+    except SystemExit:
+        raise
     except Exception:
         conn.execute("ROLLBACK")
         raise
 
     write_jwt_keyfile(data_dir / KEYFILE_NAME)
     print(f"initialized {data_dir} (db={_db_path(settings)}, keyfile 0600)")
+    if generated_password is not None:
+        print()
+        print("analyst password (shown once; stored only as an argon2id hash):")
+        print(f"  {generated_password}")
+        print("store it somewhere safe, then sign in at the console.")
+        print()
+    if placeholder_warning:
+        print("note: the analyst account still carries the legacy placeholder password.")
+        print("      run 'specter set-password' before signing in at the console.")
+    return 0
+
+
+def cmd_set_password(args: argparse.Namespace) -> int:
+    """Set the console password for the analyst (or the account in args.username)."""
+    settings = _settings()
+
+    username = args.username or CLI_USER
+    password = os.environ.get("SPECTER_ANALYST_PASSWORD")
+    generated = False
+    if password:
+        if len(password) < 12:
+            raise SystemExit("SPECTER_ANALYST_PASSWORD must be at least 12 characters")
+    else:
+        password = secrets.token_urlsafe(18)
+        generated = True
+
+    conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+    if row is None:
+        conn.close()
+        raise SystemExit(f"no such user: {username!r} (run 'specter init' first)")
+    user_id = int(row["id"])
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (hash_password(password), user_id),
+        )
+        case = conn.execute("SELECT id FROM cases WHERE name = 'default'").fetchone()
+        if case is not None:
+            from specter.audit import writer
+
+            writer.append(
+                conn, case_id=int(case["id"]), actor=CLI_USER, actor_role=CLI_ROLE,
+                action="password_changed", target={"user": username},
+            )
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    conn.close()
+    if generated:
+        print(f"new password for {username!r} (shown once; stored only as an argon2id hash):")
+        print(f"  {password}")
+    else:
+        print(f"password updated for {username!r}")
     return 0
 
 
@@ -342,8 +433,9 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     """Run the local web console (spec §11).
 
-    Binds to 127.0.0.1 by default. The console has no login, so a wider bind is
-    a change in threat model and not a convenience flag.
+    Binds to 127.0.0.1 by default. The console requires sign-in (§12); a wider
+    bind still changes the threat model, so serve wider only behind your own TLS
+    terminator, not as a convenience flag.
     """
     try:
         import uvicorn
@@ -368,8 +460,13 @@ def build_parser() -> argparse.ArgumentParser:
     ))
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    p_init = sub.add_parser("init", help="bootstrap data dir, schema, keyfile")
+    p_init = sub.add_parser("init", help="bootstrap data dir, schema, keyfile, analyst password")
     p_init.set_defaults(fn=cmd_init)
+
+    p_sp = sub.add_parser("set-password", help="set the console password for an account (P-12)")
+    p_sp.add_argument("--username", default=None,
+                      help=f"account to update (default: {CLI_USER})")
+    p_sp.set_defaults(fn=cmd_set_password)
 
     p_img = sub.add_parser("image", help="register an image in a case")
     p_img.add_argument("case")

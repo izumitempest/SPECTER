@@ -32,6 +32,7 @@
       <span class="note">Path on this machine. Registering never writes to the image.</span>
     </div>
     <form method="post" action="/cases/{{ summary.case.id }}/images">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <div class="field">
         <label for="path">Image path</label>
         <input id="path" name="path" required autocomplete="off" />
@@ -80,9 +81,11 @@
                 </td>
                 <td class="actions">
                   <form class="inline" method="post" action="/images/{{ image.id }}/hash">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button class="button button--quiet" type="submit">Hash</button>
                   </form>
                   <form class="inline" method="post" action="/images/{{ image.id }}/carve">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
                     <button class="button" type="submit">Carve</button>
                   </form>
                   <a href="/images/{{ image.id }}/fat" class="button button--quiet">FAT names</a>
@@ -109,6 +112,7 @@
       <span class="note">Submit a hash or carve job for an image. Jobs run synchronously in the request.</span>
     </div>
     <form method="post" action="/jobs">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
       <input type="hidden" name="case_id" value="{{ summary.case.id }}" />
       <div class="field">
         <label for="type">Job type</label>
