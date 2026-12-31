@@ -54,6 +54,7 @@ class Settings:
     scan_window: int
     safety_cap: int
     alignment: int
+    disk_preflight_multiple: float
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
@@ -122,6 +123,16 @@ def load_settings(
         except ValueError:
             raise ConfigError(f"{key} must be an integer, got {raw!r}") from None
 
+    def get_float(key: str, default: float) -> float:
+        raw = get(key, str(default))
+        try:
+            value = float(raw)
+        except ValueError:
+            raise ConfigError(f"{key} must be a number, got {raw!r}") from None
+        if value < 0 or value != value or value == float("inf"):
+            raise ConfigError(f"{key} must be a finite, non-negative number, got {raw!r}")
+        return value
+
     env = get("SPECTER_ENV", _DEVELOPMENT)
     if env not in (_DEVELOPMENT, _PRODUCTION):
         raise ConfigError(
@@ -139,6 +150,7 @@ def load_settings(
     scan_window = get_int("SPECTER_SCAN_WINDOW", 128 * 1024 * 1024)
     safety_cap = get_int("SPECTER_SAFETY_CAP", 50 * 1024 * 1024)
     alignment = get_int("SPECTER_ALIGNMENT", 512)
+    disk_preflight_multiple = get_float("SPECTER_DISK_PREFLIGHT", 1.0)
     for name, value in (("SPECTER_CHUNK_SIZE", chunk_size),
                         ("SPECTER_SCAN_WINDOW", scan_window),
                         ("SPECTER_SAFETY_CAP", safety_cap)):
@@ -160,6 +172,7 @@ def load_settings(
         scan_window=scan_window,
         safety_cap=safety_cap,
         alignment=alignment,
+        disk_preflight_multiple=disk_preflight_multiple,
     )
     if env == _PRODUCTION:
         resolve_jwt_secret(settings)

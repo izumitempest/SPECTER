@@ -69,7 +69,18 @@ tests, kill test.
 | M2-3 | Proof verification (§7.2): re-read range hash + covering-chunk Merkle proofs | §7.2 | [x] |
 | M2-4 | `manifest.py`: export (roots, audit head + seq, tool version, UTC) + verify; audit-head checkpoint every export | §7.3, §8 | [x] |
 | M2-5 | Co-commitment in workers: flush batch = artifact/blob rows + entries in one `BEGIN IMMEDIATE`; ≤500-entry batch, `synchronous=FULL` | §8(c), P-04c | [~] |
-| M2-6 | Job lifecycle: statuses, idempotent re-run, failed marking, disk pre-flight + `paused_disk`, per-image lock | §4, §4.1.1/4.1.3 | [ ] |
+| M2-6 | Job lifecycle: statuses, idempotent re-run, failed marking, disk pre-flight + `paused_disk`, per-image lock | §4, §4.1.1/4.1.3 | [x] |
+
+    Done by 0044: every hash/carve (CLI + console) creates, claims and
+    transitions a job row via `specter.jobs.worker`; disk pre-flight
+    (`SPECTER_DISK_PREFLIGHT`, default 1.0x image size) pauses jobs as
+    `paused_disk` instead of failing them; the verified-copy path needs 2x
+    free space; the per-image lane is claimed atomically and enforced by
+    `jobs_one_active_per_image`; `queue=True` joins the existing active job
+    (idempotent) instead of duplicating it; a drain pass runs queued jobs at
+    the end of each job; the console boot reaper marks crashed jobs failed.
+    Covered by tests/unit/test_jobs_worker.py (8 tests) + the manager
+    semantics in tests/unit/test_jobs.py.
 | M2-7 | GC: two-phase (E-02), ≤256 unlinks/pass, reconciliation both directions, temp sweep, summary audit entry | §4.1.5, E-02/E-02+ | [x] |
 | M2-8 | Kill test: SIGKILL mid-carve on a deterministic corpus, four assertions (committed rows only) | §17, P-17, E-08 | [x] |
 | M2-9 | Property tests: Merkle mutation → proof fails; chain interior edit → break; suffix deletion → detected to last manifest | §16.3, §17 | [x] |
@@ -120,9 +131,13 @@ hash sets.
 
     Partly delivered by 0020 as server-rendered routes: case creation, image
     registration, hashing, carving, the artifact list, and a hex view all exist.
-    Missing: job submit and status (no worker), serve-by-ID with containment, and
-    manifest export. Hex byte-range paging is not implemented; the console shows a
-    4 KiB prefix.
+    Missing: serve-by-ID with containment, and manifest export (tracked in #3).
+    Hex byte-range paging is not implemented; the console shows a 4 KiB prefix.
+
+    Update (0044): job submit and status are real — /jobs executes the job
+    synchronously through the worker and the status page shows the result.
+    Serve-by-ID shipped with 0020/0042 (artifact/image blob routes with
+    realpath containment); only the manifest UI routes remain, tracked in #3.
 
 | M4-5 | `ui`: Jinja2 templates (dashboard, case, triage, hex viewer 256 B pages, audit trail + verify button, manifest export); ≤300 lines JS; octet-stream only | §11 | [ ] |
 

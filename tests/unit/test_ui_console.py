@@ -271,6 +271,21 @@ def test_settings_page_lists_proposed_components(client):
     assert "login required" in page.text.lower()
 
 
+def test_jobs_submit_executes_synchronously(client, seeded):
+    """No background worker: the /jobs POST runs the job before redirecting."""
+    result = client.post(
+        "/jobs",
+        data={"case_id": seeded["case_id"], "type": "hash",
+              "image_id": seeded["image_id"]},
+        follow_redirects=False,
+    )
+    assert result.status_code == 303, result.text
+    location = result.headers["location"]
+    job_id = int(location.split("/jobs/", 1)[1].split("?", 1)[0])
+    row = _query("SELECT status FROM jobs WHERE id = ?", (job_id,))[0]
+    assert row["status"] == "done"
+
+
 def test_unknown_case_renders_not_found(client):
     # An unknown case is a 404, not a 200 with the not-found page (audit 0042).
     page = client.get("/cases/9999")
@@ -306,7 +321,8 @@ def test_hashing_an_unreadable_image_is_a_message_not_a_500(client, tmp_path):
     result = client.post(f"/images/{image_id}/hash", follow_redirects=False)
     assert result.status_code == 303, "a vanished image is a message, not a 500"
     location = result.headers["location"].replace("%20", " ").replace("+", " ").lower()
-    assert "hashing failed" in location
+    # Through the job worker the message is "job N failed: ..." (§4).
+    assert "job" in location and "failed" in location
 
 
 def test_bad_image_path_is_reported_not_swallowed(client, tmp_path):

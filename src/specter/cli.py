@@ -22,7 +22,6 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from specter.carve.runner import CarveError, carve_image
 from specter.carve.types import Recovery
 from specter.config import KEYFILE_NAME, Settings, load_settings
 from specter.db import connect
@@ -32,11 +31,10 @@ from specter.evidence import (
     persist_triage_findings,
     register_image,
 )
-from specter.evidence import (
-    hash_image as hash_image_op,
-)
 from specter.fs.fat import FatError
 from specter.fs.match import match_image, summary
+from specter.jobs.manager import submit as submit_job
+from specter.jobs.worker import run_job
 from specter.security import hash_password, write_jwt_keyfile
 from specter.triage.search import search_artifact
 
@@ -82,6 +80,13 @@ def _case_id(conn: sqlite3.Connection, case: str) -> int:
     row = conn.execute("SELECT id FROM cases WHERE name = ?", (case,)).fetchone()
     if row is None:
         raise SystemExit(f"case not found: {case!r} (create it with `specter init`)")
+    return int(row["id"])
+
+
+def _analyst_id(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT id FROM users WHERE username = ?", (CLI_USER,)).fetchone()
+    if row is None:
+        raise SystemExit(f"no analyst user {CLI_USER!r} — run `specter init` first")
     return int(row["id"])
 
 
@@ -239,12 +244,18 @@ def cmd_hash(args: argparse.Namespace) -> int:
     conn.row_factory = sqlite3.Row
     case_id = _case_id(conn, args.case)
     img = _image_row(conn, case_id, args.image)
+    job_id = submit_job(conn, case_id=case_id, type="hash",
+                        params={"image_id": int(img["id"])}, submitted_by=_analyst_id(conn))
     try:
-        outcome = hash_image_op(conn, settings=settings, case_id=case_id, image_row=img)
-    except EvidenceError as exc:
-        raise SystemExit(str(exc)) from exc
+        result = run_job(conn, settings, job_id, audit=(case_id, CLI_USER, CLI_ROLE))
+    except Exception as exc:
+        raise SystemExit(f"job {job_id} failed: {exc}") from exc
+    if result["status"] != "done":
+        raise SystemExit(f"job {job_id} {result['status']}: "
+                         f"{result.get('error') or result.get('detail')}")
+    outcome = result["outcome"]
     print(f"hashed image {outcome['image_id']}: sha256={outcome['whole_image_sha256']} "
-          f"({outcome['chunk_count']} chunk(s) @ {outcome['chunk_size']} B)")
+          f"({outcome['chunk_count']} chunk(s) @ {outcome['chunk_size']} B, job {job_id})")
     return 0
 
 
@@ -255,12 +266,18 @@ def cmd_carve(args: argparse.Namespace) -> int:
     case_id = _case_id(conn, args.case)
     img = _image_row(conn, case_id, args.image)
 
+    job_id = submit_job(conn, case_id=case_id, type="carve",
+                        params={"image_id": int(img["id"])}, submitted_by=_analyst_id(conn))
     try:
-        outcome = carve_image(conn, settings=settings, case_id=case_id, image_row=img)
-    except CarveError as exc:
-        raise SystemExit(str(exc)) from exc
+        result = run_job(conn, settings, job_id, audit=(case_id, CLI_USER, CLI_ROLE))
+    except Exception as exc:
+        raise SystemExit(f"job {job_id} failed: {exc}") from exc
+    if result["status"] != "done":
+        raise SystemExit(f"job {job_id} {result['status']}: "
+                         f"{result.get('error') or result.get('detail')}")
+    outcome = result["outcome"]
 
-    print(f"carved image {img['id']}: {len(outcome.recoveries)} artifact(s)")
+    print(f"carved image {img['id']} (job {job_id}): {len(outcome.recoveries)} artifact(s)")
     for r in outcome.recoveries:
         print(f"  {r.type:4s} @{r.offset:>10} +{r.length:>8} B ({r.confidence})")
     return 0

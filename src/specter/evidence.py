@@ -71,6 +71,16 @@ def register_image(
     target_path = str(src.resolve())
     verified_copy: str | None = None
     if copy:
+        import shutil
+
+        src_size = src.stat().st_size
+        free = shutil.disk_usage(settings.data_dir).free
+        required = 2 * src_size
+        if free < required:
+            raise EvidenceError(
+                f"verified copy needs 2x image size free on the data dir "
+                f"(need {required} B, have {free} B)"
+            )
         dest_dir = verified_copy_path(settings, case_id)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
