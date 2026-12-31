@@ -163,12 +163,15 @@ hash sets.
     Serve-by-ID shipped with 0020/0042 (artifact/image blob routes with
     realpath containment).
 
-| M4-5 | `ui`: Jinja2 templates (dashboard, case, triage, hex viewer 256 B pages, audit trail + verify button, manifest export); ≤300 lines JS; octet-stream only | §11 | [ ] |
+| M4-5 | `ui`: Jinja2 templates (dashboard, case, triage, hex viewer 256 B pages, audit trail + verify button, manifest export); ≤300 lines JS; octet-stream only | §11 | [x] |
 
     Partly delivered by 0020: nine templates exist with no JavaScript at all, a hex
     view, and an audit page with a verify action. Manifest export UI routes delivered
-    by 0047. Missing: triage views, 256 B hex paging. Design decisions are in
-    `docs/design/ui-design-plan.md`.
+    by 0047. 256 B hex paging delivered by 0050: _hex_preview accepts an offset and
+    page size (HEX_PAGE_SIZE = 256), the artifact_detail route accepts a ?page=
+    query parameter, and the template renders Previous/Next page navigation with
+    byte-range indicators. Triage views delivered by /cases/{id}/triage-findings
+    route + triage_findings.html template. All M4 UI items complete.
 
 | M4-6 | E2E smoke (httpx): create case → register → carve → verify chain → export manifest | §11, §12 | [x] |
 

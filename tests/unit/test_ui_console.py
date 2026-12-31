@@ -207,6 +207,31 @@ def test_artifact_detail_shows_hex_and_never_a_native_type(seeded):
     assert "application/pdf" not in page.headers.get("content-type", "")
 
 
+def test_hex_view_pages_in_256_byte_chunks(seeded):
+    """M4-5: hex viewer pages in 256 B pages with prev/next navigation."""
+    artifact_id = int(_query("SELECT id FROM artifacts ORDER BY id LIMIT 1")[0]["id"])
+
+    # Page 0: first page, Previous disabled.
+    p0 = _fresh_client().get(f"/artifacts/{artifact_id}?page=0")
+    assert p0.status_code == 200
+    assert "Hex view" in p0.text
+    assert "(page 1)" in p0.text
+    assert "Bytes 0" in p0.text
+    assert "disabled" in p0.text
+    assert "Next page" in p0.text
+
+    # Page 1: second page, Previous link active.
+    p1 = _fresh_client().get(f"/artifacts/{artifact_id}?page=1")
+    assert p1.status_code == 200
+    assert "(page 2)" in p1.text
+    assert "?page=0" in p1.text
+
+    # Default (no page param) is page 0.
+    pdefault = _fresh_client().get(f"/artifacts/{artifact_id}")
+    assert pdefault.status_code == 200
+    assert "(page 1)" in pdefault.text
+
+
 def test_audit_verify_reports_a_healthy_chain(seeded):
     page = _fresh_client().get(f"/audit?case={seeded['case_id']}")
     assert page.status_code == 200

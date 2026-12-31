@@ -82,9 +82,25 @@
       <div class="panel__head">
         <h2>Hex view</h2>
         <span class="note">
-          {{ hexview.shown }} of {{ hexview.total }} bytes
-          {% if hexview.truncated %}· the rest of the file is not shown{% endif %}
+          Bytes {{ hexview.offset }}–{{ hexview.offset + hexview.shown - 1 }} of {{ hexview.total }}
+          (page {{ (hexview.offset // 256) + 1 }})
         </span>
+        <div class="button-row">
+          {% if hexview.has_prev %}
+            <form class="inline" method="get" action="/artifacts/{{ detail.artifact.id }}?page={{ (hexview.offset // 256) - 1 }}">
+              <button class="button button--quiet" type="submit">Previous page</button>
+            </form>
+          {% else %}
+            <span class="button button--quiet" disabled>Previous page</span>
+          {% endif %}
+          {% if hexview.has_next %}
+            <form class="inline" method="get" action="/artifacts/{{ detail.artifact.id }}?page={{ (hexview.offset // 256) + 1 }}">
+              <button class="button" type="submit">Next page</button>
+            </form>
+          {% else %}
+            <span class="button button--quiet" disabled>Next page</span>
+          {% endif %}
+        </div>
       </div>
       <div class="hex"><pre>{{ hexview.text }}</pre></div>
     </section>

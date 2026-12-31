@@ -57,6 +57,9 @@ _log = logging.getLogger(__name__)
 #: decision, not a browser decision.
 HEX_PREVIEW_BYTES = 4096
 
+#: Hex view page size — 256 B pages (§11, M4-5).
+HEX_PAGE_SIZE = 256
+
 #: Rows returned by the artifact table unless a filter narrows it.
 PAGE_LIMIT = 200
 
@@ -151,16 +154,23 @@ def _contained(settings: Settings, path_str: str) -> Path | None:
     return candidate
 
 
-def _hex_preview(path: str, limit: int = HEX_PREVIEW_BYTES) -> dict[str, Any]:
-    """Read up to ``limit`` bytes for the hex view.
+def _hex_preview(
+    path: str,
+    *,
+    offset: int = 0,
+    limit: int = HEX_PAGE_SIZE,
+) -> dict[str, Any]:
+    """Read up to ``limit`` bytes for the hex view, starting at ``offset``.
 
-    Returns the rendered text, the byte count shown, and the file size. Every byte
-    outside printable ASCII is shown as ``.`` so the view never depends on the
-    console guessing an encoding.
+    Returns the rendered text, the byte count shown, the file size, and the
+    absolute offset of the first byte shown. Every byte outside printable ASCII
+    is shown as ``.`` so the view never depends on the console guessing an
+    encoding.
     """
     source = Path(path)
     total = source.stat().st_size
     with source.open("rb") as handle:
+        handle.seek(offset)
         chunk = handle.read(limit)
     lines = []
     for base in range(0, len(chunk), 16):
@@ -168,12 +178,14 @@ def _hex_preview(path: str, limit: int = HEX_PREVIEW_BYTES) -> dict[str, Any]:
         hex_part = " ".join(f"{byte:02x}" for byte in row)
         hex_part = f"{hex_part:<{16 * 3 - 1}}"
         ascii_part = "".join(chr(byte) if 32 <= byte < 127 else "." for byte in row)
-        lines.append(f"{base:08x}  {hex_part}  |{ascii_part}|")
+        lines.append(f"{offset + base:08x}  {hex_part}  |{ascii_part}|")
     return {
         "text": "\n".join(lines),
         "shown": len(chunk),
         "total": total,
-        "truncated": total > len(chunk),
+        "offset": offset,
+        "has_prev": offset > 0,
+        "has_next": offset + len(chunk) < total,
     }
 
 
@@ -993,7 +1005,11 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
 
 
     @app.get("/artifacts/{artifact_id}")
-    def artifact_detail(request: Request, artifact_id: int) -> Response:
+    def artifact_detail(
+        request: Request,
+        artifact_id: int,
+        page: int | None = None,
+    ) -> Response:
         conn = _conn(settings)
         try:
             user = _session_user(request, conn)
@@ -1013,7 +1029,12 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                 detail["artifact"]["offset"], detail["artifact"]["length"],
             )
             contained = _contained(settings, detail["artifact"]["storage_path"])
-            hexview = _hex_preview(str(contained)) if contained else None
+            hex_offset = 0
+            if page is not None:
+                if page < 0:
+                    page = 0
+                hex_offset = page * HEX_PAGE_SIZE
+            hexview = _hex_preview(str(contained), offset=hex_offset) if contained else None
         except OSError:
             return _render(request, templates, "artifact_detail.html", active="artifacts",
                            heading=f"Artifact {artifact_id}",
