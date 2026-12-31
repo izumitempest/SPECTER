@@ -25,7 +25,17 @@
       </span>
     </div>
     <form method="get" action="/search">
-      <input type="hidden" name="case" value="{{ selected_case or '' }}" />
+      <div class="field">
+        <label for="case">Case</label>
+        <select id="case" name="case" required>
+          <option value="">choose a case</option>
+          {% for case in cases %}
+            <option value="{{ case.id }}" {% if selected_case == case.id %}selected{% endif %}>
+              {{ case.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
       <div class="field">
         <label for="literal">Literal terms (one per line)</label>
         <textarea id="literal" name="literal" rows="4">{{ literal }}</textarea>

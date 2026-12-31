@@ -90,10 +90,23 @@ def list_artifacts(
     type_filter: str | None = None,
     confidence: str | None = None,
     limit: int = 200,
+    allowed_case_ids: set[int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Artifacts, newest filters first, capped at ``limit`` rows."""
+    """Artifacts, newest filters first, capped at ``limit`` rows.
+
+    ``allowed_case_ids`` restricts rows to those cases — pass the result of
+    ``authorized_case_ids`` for non-admin users, or ``None`` for admins. An empty
+    set matches nothing.
+    """
     clauses = ["1 = 1"]
     params: list[Any] = []
+    if allowed_case_ids is not None:
+        if not allowed_case_ids:
+            return []
+        scoped = sorted({int(cid) for cid in allowed_case_ids})
+        placeholders = ", ".join("?" for _ in scoped)
+        clauses.append(f"i.case_id IN ({placeholders})")
+        params.extend(scoped)
     if case_id is not None:
         clauses.append("i.case_id = ?")
         params.append(case_id)
@@ -416,13 +429,15 @@ def import_loose_file(
     case_id: int,
     source: str,
     actor: str = "analyst",
+    actor_role: str = "examiner",
 ) -> dict[str, object]:
     """Import a loose file into a case (§10.2)."""
     from specter.config import load_settings
     from specter.evidence import import_loose_file as _import_loose_file
     settings = load_settings()
     loose_file_id = _import_loose_file(
-        conn, settings=settings, case_id=case_id, source=source, actor=actor,
+        conn, settings=settings, case_id=case_id, source=source,
+        actor=actor, actor_role=actor_role,
     )
     row = conn.execute(
         "SELECT id, filename, sha256, signature, mismatch_flag, imported_at"

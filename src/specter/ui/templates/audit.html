@@ -21,6 +21,7 @@
     </form>
     {% if selected_case %}
       <form method="post" action="/audit/verify" class="button-row">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
         <input type="hidden" name="case" value="{{ selected_case }}" />
         <button class="button button--quiet" type="submit">Verify chain now</button>
         {% if chain_report %}

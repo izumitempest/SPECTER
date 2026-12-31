@@ -24,6 +24,7 @@
         stored as a content-addressed blob.</span>
       </div>
       <form method="post" action="/cases/{{ case_id }}/loose-file">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
         <div class="field">
           <label for="path">File path</label>
           <input id="path" name="path" required autocomplete="off" />

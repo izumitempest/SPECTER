@@ -19,15 +19,67 @@ from fastapi.testclient import TestClient
 
 from specter.ui import build_console_app
 
+_TEST_PASSWORD = "console-test-password-123"
+
+
+class _ConsoleClient:
+    """TestClient wrapper that signs in and attaches the CSRF token to POSTs.
+
+    The console requires an authenticated session (spec §12) and double-submit
+    CSRF on mutating routes, so a bare TestClient gets 303s and 403s. This
+    wrapper logs in as a seeded admin and merges the CSRF cookie into every
+    POST body, which keeps the tests focused on what they assert rather than
+    on auth plumbing. Auth behavior itself is covered in test_auth_integration.
+    """
+
+    def __init__(self, client: TestClient, csrf_token: str):
+        self._client = client
+        self.csrf_token = csrf_token
+
+    def get(self, *args, **kwargs):
+        return self._client.get(*args, **kwargs)
+
+    def post(self, url, data=None, **kwargs):
+        merged = dict(data or {})
+        merged.setdefault("csrf_token", self.csrf_token)
+        return self._client.post(url, data=merged, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
 
 def _fresh_client():
-    """Build a console app reading the current environment, as a running server would."""
-    from specter.config import load_settings
+    """Build a signed-in console app reading the current environment."""
+    from specter.config import KEYFILE_NAME, load_settings
+    from specter.security import hash_password, write_jwt_keyfile
 
-    app = build_console_app(load_settings())
+    settings = load_settings()
+    app = build_console_app(settings)
     client = TestClient(app)
     client.__enter__()
-    return client
+    write_jwt_keyfile(Path(settings.data_dir) / KEYFILE_NAME)
+    db_path = settings.db_path or str(Path(settings.data_dir) / "specter.db")
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO users (username, password_hash, role, created_at)"
+            " VALUES ('analyst', ?, 'admin', datetime('now'))"
+            " ON CONFLICT(username) DO UPDATE SET"
+            " password_hash = excluded.password_hash, role = excluded.role",
+            (hash_password(_TEST_PASSWORD),),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    resp = client.post(
+        "/login",
+        data={"username": "analyst", "password": _TEST_PASSWORD},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    csrf = client.cookies.get("specter_csrf_token")
+    assert csrf, "login did not set the CSRF cookie"
+    return _ConsoleClient(client, csrf)
 
 
 def _db_path() -> str:
@@ -215,7 +267,8 @@ def test_settings_page_lists_proposed_components(client):
     page = client.get("/settings")
     assert page.status_code == 200
     assert "Background job pool" in page.text
-    assert "no login" in page.text.lower()
+    assert "User accounts and roles" in page.text
+    assert "login required" in page.text.lower()
 
 
 def test_unknown_case_renders_not_found(client):
@@ -321,13 +374,13 @@ def test_search_page_renders(client, seeded):
 
 def test_search_with_literal(client, seeded):
     # Search for a byte sequence that exists in the planted PNG
-    page = client.get("/search?literal=%89PNG")
+    page = client.get(f"/search?case={seeded['case_id']}&literal=%89PNG")
     assert page.status_code == 200
     assert "Results" in page.text
 
 
 def test_search_with_regex(client, seeded):
-    page = client.get("/search?regex=hello")
+    page = client.get(f"/search?case={seeded['case_id']}&regex=hello")
     assert page.status_code == 200
     assert "Results" in page.text
 

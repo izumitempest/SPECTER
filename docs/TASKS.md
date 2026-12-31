@@ -103,11 +103,19 @@ hash sets.
 
 | M4-2 | `api/auth.py`: JWT httponly cookie + `SameSite=Lax`, double-submit CSRF, argon2id, 8 h TTL, token-bucket rate limit | §12, P-12 | [x] |
 
-    Not started, and deliberately: the console has no login and no session store,
-    which the console states on every page. Adding a login before a password
-    policy and a session store exist would be decoration.
+    Done by 0043: login required end to end — argon2id verify, JWT httponly
+    cookie (8 h), double-submit CSRF on all mutating routes, token-bucket
+    rate limit on /login, placeholder hashes refused with a set-password hint.
+    Covered by tests/unit/test_auth_integration.py (16 tests); the console
+    suite now runs signed-in as a seeded admin.
 
 | M4-3 | `api/deps.py`: `require_case_access` (membership or admin before file handles; 404 not 403; actor role in audit) | §12, P-12 | [x] |
+
+    Enforced everywhere in 0043/0042: routes resolve the case and 404 before any
+    file handle is opened; /artifacts, /search, /cases, / and /audit filter to
+    authorized cases for non-admins; audit entries carry the session actor
+    (username + role). Reviewer role is read-only; admin bypass is visible in
+    the trail via actor_role.
 | M4-4 | Endpoints: case CRUD, image register (by-path + verified copy), job submit/status, artifact list/serve-by-ID (containment), hex byte-range, chain verify, manifest export | §6, §11, §12 | [x] |
 
     Partly delivered by 0020 as server-rendered routes: case creation, image

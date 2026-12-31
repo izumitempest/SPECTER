@@ -5,6 +5,7 @@
     <button class="button button--quiet" type="submit">Back to case</button>
   </form>
   <form class="inline" method="post" action="/cases/{{ case_id }}/manifest/verify">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
     <button class="button" type="submit">Verify Manifest</button>
   </form>
 {% endblock %}
