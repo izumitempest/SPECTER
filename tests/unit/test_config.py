@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -136,8 +137,10 @@ def test_jwt_keyfile_roundtrip(tmp_path: Path) -> None:
     from specter.security import write_jwt_keyfile
 
     keyfile = write_jwt_keyfile(tmp_path / KEYFILE_NAME)
-    mode = keyfile.stat().st_mode & 0o777
-    assert mode == 0o600
+    if os.name != "nt":
+        mode = keyfile.stat().st_mode & 0o777
+        assert mode == 0o600
+    # Windows has no POSIX permission bits; creation+0600 is POSIX-only.
     text = keyfile.read_text(encoding="utf-8")
     assert text and all(c in "0123456789abcdef" for c in text)
     settings = load_settings(

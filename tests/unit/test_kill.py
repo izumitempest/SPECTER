@@ -17,11 +17,14 @@ by M2-6; carve_image itself does not create job rows.
 from __future__ import annotations
 
 import json
+import os
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 from specter.audit.writer import verify
 from specter.carve.runner import CLI_ROLE, CLI_USER, carve_image
@@ -127,6 +130,7 @@ def _artifact_set(conn, image_id: int) -> set:
     }
 
 
+@pytest.mark.skipif(os.name == "nt", reason="SIGKILL does not exist on Windows")
 def test_sigkill_mid_carve_crash_consistency(tmp_path: Path) -> None:
     """SIGKILL a carve subprocess mid-carve; verify committed-state invariants."""
     db_path = tmp_path / "kill.db"
