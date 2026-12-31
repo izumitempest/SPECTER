@@ -84,35 +84,78 @@ def _carve_and_measure(conn, settings, image_id, image_row, case_id=1):
     }
 
 
+def _completeness(recovery: dict, expected: dict) -> float:
+    """Completeness ratio for a partial recovery.
+
+    recovered_length / expected_length, clamped to [0, 1].
+    """
+    rec_len = recovery.get("length", 0)
+    exp_len = expected.get("length") or expected.get("padded_length", 0)
+    if exp_len <= 0:
+        return 0.0
+    return min(rec_len, exp_len) / exp_len
+
+
 def score_carve_results(recoveries, expected_artifacts):
-    """Score carve results against expected artifacts."""
-    recovered_by_type = {}
-    for r in recoveries:
-        recovered_by_type.setdefault(r["type"], []).append(r)
+    """Score carve results against expected artifacts (§16.1).
 
-    expected_by_type = {}
-    for e in expected_artifacts:
-        expected_by_type.setdefault(e["type"], []).append(e)
+    A true positive requires byte-exact SHA-256 match at the expected offset.
+    Partial recoveries (correct offset, wrong or unverifiable content) are
+    reported separately with a completeness ratio. False positives are carves
+    with no ground-truth offset overlap. False negatives are expected
+    artifacts with no recovery at their offset.
+    """
+    # Index expected artifacts by offset
+    expected_by_offset = {}
+    for ei, exp in enumerate(expected_artifacts):
+        expected_by_offset.setdefault(exp["offset"], []).append((ei, exp))
 
-    matched_recovered = set()
-    matched_expected = set()
+    matched_recovered = set()      # recovery indices matched as TP
+    matched_expected = set()       # (offset, ei) expected indices matched as TP
+    partial_recoveries = []        # recoveries at expected offset but not byte-exact
 
-    for etype, expected_list in expected_by_type.items():
-        recovered_list = recovered_by_type.get(etype, [])
-        for ei, exp in enumerate(expected_list):
-            best_match = None
-            for ri, rec in enumerate(recovered_list):
-                if ri in matched_recovered:
-                    continue
-                if rec["offset"] == exp["offset"] and rec["length"] == exp["length"]:
-                    best_match = ri
-                    break
-            if best_match is not None:
-                matched_recovered.add(best_match)
-                matched_expected.add((etype, ei))
+    for ri, rec in enumerate(recoveries):
+        exp_list = expected_by_offset.get(rec["offset"], [])
+        if not exp_list:
+            continue  # no expected artifact at this offset → counted as FP below
+
+        # Check whether any expected at this offset is still unmatched
+        unmatched = [(ei, exp) for ei, exp in exp_list
+                     if (rec["offset"], ei) not in matched_expected]
+        if not unmatched:
+            # All expected at this offset already matched → duplicate recovery → FP
+            continue
+
+        # Try to find a byte-exact match among unmatched expected at this offset
+        matched = False
+        for ei, exp in unmatched:
+            rec_sha = rec.get("sha256")
+            exp_sha = exp.get("sha256")
+            type_ok = rec.get("type") == exp.get("type")
+            if rec_sha and exp_sha and rec_sha == exp_sha and type_ok:
+                matched_recovered.add(ri)
+                matched_expected.add((rec["offset"], ei))
+                matched = True
+                break
+
+        if not matched:
+            # Recovery at expected offset but not byte-exact → partial
+            ei, exp = unmatched[0]
+            partial_recoveries.append({
+                "recovery_offset": rec["offset"],
+                "recovery_type": rec.get("type"),
+                "expected_type": exp.get("type"),
+                "expected_offset": exp["offset"],
+                "recovery_length": rec.get("length", 0),
+                "expected_length": exp.get("length") or exp.get("padded_length", 0),
+                "completeness": _completeness(rec, exp),
+                "recovery_sha256": rec.get("sha256"),
+                "expected_sha256": exp.get("sha256"),
+            })
 
     tp = len(matched_recovered)
-    fp = len(recoveries) - len(matched_recovered)
+    partial_count = len(partial_recoveries)
+    fp = len(recoveries) - tp - partial_count
     fn = len(expected_artifacts) - len(matched_expected)
 
     precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
@@ -123,9 +166,11 @@ def score_carve_results(recoveries, expected_artifacts):
         "true_positives": tp,
         "false_positives": fp,
         "false_negatives": fn,
+        "partial_recoveries": partial_count,
         "precision": precision,
         "recall": recall,
         "f1": f1,
+        "partial_details": partial_recoveries,
     }
 
 

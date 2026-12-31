@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import random
 import struct
 import zlib
@@ -80,7 +81,8 @@ def _make_zip_payload(seed: int, size_hint: int) -> bytes:
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
-        z.writestr(f"file_{seed}.txt", b"content " * 10)
+        info = zipfile.ZipInfo(f"file_{seed}.txt", date_time=(1980, 1, 1, 0, 0, 0))
+        z.writestr(info, b"content " * 10)
     return buffer.getvalue()
 
 
@@ -214,6 +216,18 @@ def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026, gap: int =
         image[current_offset:] = b"\x00" * (target_bytes - current_offset)
 
     image_path.write_bytes(bytes(image))
+
+    # Write ground-truth manifest next to the image for the benchmark harness
+    manifest = {
+        "corpus": "C1",
+        "image_path": str(image_path),
+        "image_size": target_bytes,
+        "artifacts": artifacts,
+        "seed": seed,
+        "gap": gap,
+    }
+    manifest_path = image_path.with_suffix(image_path.suffix + ".json")
+    manifest_path.write_text(json.dumps(manifest, indent=2))
 
     return {
         "image_path": str(image_path),
