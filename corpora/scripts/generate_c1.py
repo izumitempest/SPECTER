@@ -6,6 +6,7 @@ planted at known, aligned offsets. Used for byte-exact recall scoring.
 
 Usage:
     python generate_c1.py --output c1.dd --size 64MiB
+    python generate_c1.py --output c1.dd --size 64MiB --gap 512
 """
 
 from __future__ import annotations
@@ -158,11 +159,17 @@ FILE_BUILDERS = [
 ]
 
 
-def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026) -> dict:
+def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026, gap: int = 0) -> dict:
     """Build C1 synthetic contiguous corpus image.
 
     Plants files of each type at known, aligned offsets. Returns a dict
     with expected artifact metadata for scoring.
+
+    Parameters:
+        image_path: where to write the raw image
+        size_mib: image size in MiB
+        seed: random seed for reproducibility
+        gap: bytes of zero-filled spacing between artifacts (default 0)
     """
     rng = random.Random(seed)
     target_bytes = size_mib * 1024 * 1024
@@ -181,23 +188,26 @@ def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026) -> dict:
 
         payload_size = rng.randint(min_size, max_size)
         payload = builder(seed + file_id, payload_size)
+        logical_length = len(payload)
         payload = _pad_to_alignment(payload, alignment)
+        padded_length = len(payload)
 
-        if current_offset + len(payload) > target_bytes:
+        if current_offset + padded_length > target_bytes:
             break
 
         offset = current_offset
-        image[offset:offset + len(payload)] = payload
+        image[offset:offset + padded_length] = payload
 
         artifacts.append({
             "id": file_id,
             "type": type_label,
             "offset": offset,
-            "length": len(payload),
+            "logical_length": logical_length,
+            "padded_length": padded_length,
             "sha256": hashlib.sha256(payload).hexdigest(),
         })
         file_id += 1
-        current_offset = offset + len(payload)
+        current_offset = offset + padded_length + gap
 
     # Pad remainder
     if current_offset < target_bytes:
@@ -211,6 +221,7 @@ def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026) -> dict:
         "artifacts": artifacts,
         "seed": seed,
         "corpus": "C1",
+        "gap": gap,
     }
 
 
@@ -219,9 +230,15 @@ def main() -> None:
     parser.add_argument("--output", required=True, help="Output image path")
     parser.add_argument("--size-mib", type=int, default=64, help="Image size in MiB")
     parser.add_argument("--seed", type=int, default=2026, help="Random seed")
+    parser.add_argument(
+        "--gap",
+        type=int,
+        default=0,
+        help="bytes of zero-filled spacing between artifacts",
+    )
     args = parser.parse_args()
 
-    result = build_c1_image(Path(args.output), args.size_mib, args.seed)
+    result = build_c1_image(Path(args.output), args.size_mib, args.seed, args.gap)
 
     import json
     print(json.dumps({
