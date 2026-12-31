@@ -11,6 +11,7 @@ recovery at the previous chunk boundary, low-confidence — never an exception.
 
 from __future__ import annotations
 
+import mmap
 import zlib
 
 from specter.carve.types import Recovery
@@ -19,13 +20,13 @@ SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _IEND = b"IEND"
 
 
-def _chunk_crc_ok(buf: bytes, pos: int, length: int) -> bool:
+def _chunk_crc_ok(buf: bytes | mmap.mmap, pos: int, length: int) -> bool:
     crc_against = bytes(buf[pos + 4 : pos + 8 + length])
     stored = int.from_bytes(bytes(buf[pos + 8 + length : pos + 12 + length]), "big")
     return (zlib.crc32(crc_against) & 0xFFFFFFFF) == stored
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     """Walk chunks for a PNG at ``offset``; reject quickly on CRC failure."""
     size = len(buf)
     limit = min(offset + cap, size)

@@ -22,11 +22,12 @@ crash after the commit leaves committed rows whose files may still be under thei
 temporary names, which the store must repair on the next run.
 
 Known defects carried by this pipeline, recorded in ``critic-analysis/`` and Chapter 3
-of the report: the whole image is copied into a ``bytes`` object for the scan, every
-recovered payload is held in memory before anything is written, and several parsers
-record a recovery at the safety cap when structural validation fails. They are left
-unchanged here on purpose so that both entry points fail identically until they are
-fixed once, in one place.
+of the report: several parsers record a recovery at the safety cap when
+structural validation fails. It is left unchanged here on purpose so that both entry
+points fail identically until it is fixed once, in one place. (The full-image
+copy into a ``bytes`` object and the accumulated payload list were removed in
+0046: the scan reads the read-only mapping directly and each payload is staged as
+it is hashed.)
 """
 
 from __future__ import annotations
@@ -107,38 +108,44 @@ def carve_image(
     except ImageOpenError as exc:
         raise CarveError(str(exc)) from exc
 
+    pending: list[tuple[Path, Path]] = []
+    staged: list[tuple[Recovery, str, int, str]] = []
+    bytes_written = 0
     with image:
+        # Pass the read-only mapping itself: the scan and the parsers only
+        # read, slicing an mmap yields bytes, and find() matches bytes.find.
+        # Materializing bytes(image.data) would copy the whole image; the
+        # artifacts staging in the same loop keeps at most one payload in
+        # memory at a time (hash + temp write per recovery).
         result = scan(
-            bytes(image.data),
+            image.data,
             window=settings.scan_window,
             safety_cap=settings.safety_cap,
             alignment=settings.alignment,
         )
-        payloads = [(r, bytes(image.data[r.offset:r.end])) for r in result.recoveries]
-
-    pending: list[tuple[Path, Path]] = []
-    staged: list[tuple[Recovery, str, int, str]] = []
-    bytes_written = 0
-    try:
-        for recovery, content in payloads:
-            if shutil.disk_usage(blobs_dir_path).free < DISK_FLOOR_BYTES:
-                for tmp, _ in pending:
-                    tmp.unlink(missing_ok=True)
-                raise CarveDiskPaused(
-                    f"free space below {DISK_FLOOR_BYTES} B while staging artifact "
-                    f"{len(staged) + 1} — job paused, re-run to resume"
-                )
-            sha = hashlib.sha256(content).hexdigest()
-            tmp = blobs_dir_path / f"carve_{secrets.token_hex(8)}.tmp"
-            tmp.write_bytes(content)
-            bytes_written += len(content)
-            pending.append((tmp, blobs_dir_path / sha))
-            entropy = aggregate_entropy(content)
-            staged.append((recovery, sha, len(content), json.dumps(entropy)))
-    except OSError as exc:
-        for tmp, _ in pending:
-            tmp.unlink(missing_ok=True)
-        raise CarveError(f"disk full while staging blobs (spec §4.1.3 pause_disk): {exc}") from exc
+        try:
+            for recovery in result.recoveries:
+                content = bytes(image.data[recovery.offset:recovery.end])
+                if shutil.disk_usage(blobs_dir_path).free < DISK_FLOOR_BYTES:
+                    for tmp, _ in pending:
+                        tmp.unlink(missing_ok=True)
+                    raise CarveDiskPaused(
+                        f"free space below {DISK_FLOOR_BYTES} B while staging artifact "
+                        f"{len(staged) + 1} — job paused, re-run to resume"
+                    )
+                sha = hashlib.sha256(content).hexdigest()
+                tmp = blobs_dir_path / f"carve_{secrets.token_hex(8)}.tmp"
+                tmp.write_bytes(content)
+                bytes_written += len(content)
+                pending.append((tmp, blobs_dir_path / sha))
+                entropy = aggregate_entropy(content)
+                staged.append((recovery, sha, len(content), json.dumps(entropy)))
+        except OSError as exc:
+            for tmp, _ in pending:
+                tmp.unlink(missing_ok=True)
+            raise CarveError(
+                f"disk full while staging blobs (spec §4.1.3 pause_disk): {exc}"
+            ) from exc
 
     audit_entries = 0
     conn.execute("BEGIN IMMEDIATE")

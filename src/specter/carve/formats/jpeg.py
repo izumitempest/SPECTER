@@ -21,6 +21,8 @@ unexpected marker) degrades the same way — total parsers (§9.3).
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 _SOI = b"\xff\xd8"
@@ -34,7 +36,7 @@ class _Malformed(Exception):
     """Structure broke; degrade to the fallback path (§9.3)."""
 
 
-def _skip_fills(buf: bytes, pos: int, limit: int) -> int:
+def _skip_fills(buf: bytes | mmap.mmap, pos: int, limit: int) -> int:
     """Return the position of the marker byte after leading FF fills."""
     p = pos
     while p + 1 < limit and buf[p + 1] == 0xFF:
@@ -42,7 +44,7 @@ def _skip_fills(buf: bytes, pos: int, limit: int) -> int:
     return p
 
 
-def _fallback(buf: bytes, offset: int, limit: int) -> Recovery:
+def _fallback(buf: bytes | mmap.mmap, offset: int, limit: int) -> Recovery:
     """Cap-bounded recovery: last EOI in range, else the cap itself."""
     window = bytes(buf[offset:limit])
     last = window.rfind(b"\xff\xd9")
@@ -50,7 +52,7 @@ def _fallback(buf: bytes, offset: int, limit: int) -> Recovery:
     return Recovery("jpg", offset, end - offset, "low")
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     """Attempt to recover a JPEG starting at ``offset``.
 
     Rejects in O(1) when there's no SOI marker at the offset. Never raises.

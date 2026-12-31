@@ -10,12 +10,14 @@ Tasks: M1-2.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 FTYP = b"ftyp"
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     size = len(buf)
     limit = min(offset + cap, size)
     # At `offset` from the scanner's magic ("ftyp" found at P), the box start

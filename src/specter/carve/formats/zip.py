@@ -13,13 +13,15 @@ Tasks: M1-1.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 SIGNATURE = b"PK\x03\x04"
 _EOCD = b"PK\x05\x06"
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     """Walk ZIP local headers, falling back to EOCD scan on zero sizes."""
     size = len(buf)
     limit = min(offset + cap, size)
