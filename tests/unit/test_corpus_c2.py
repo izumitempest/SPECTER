@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 
-def _run_generator(tmp_path: Path, size_mib: int = 16, seed: int = 2026,
+def _run_generator(tmp_path: Path, size_mib: int = 280, seed: int = 2026,
                    delete_fraction: float = 0.4) -> dict:
     """Run generate_c2.py and return the manifest dict."""
     image_path = tmp_path / "c2.dd"
@@ -63,8 +63,19 @@ def test_c2_manifest_written_next_to_image(tmp_path: Path) -> None:
     assert len(file_manifest["artifacts"]) == len(m["artifacts"])
 
 
+def test_c2_fat32_classification_from_clusters(tmp_path: Path) -> None:
+    """Volume is classified as FAT32 based on data cluster count, not just the
+    type string. Microsoft spec: FAT32 requires >= 65,526 data clusters."""
+    m = _run_generator(tmp_path)
+    assert m["fat_type"] == "FAT32"
+    assert m["total_clusters"] >= 65526, (
+        "FAT32 requires >= 65,526 data clusters, got {}".format(m["total_clusters"])
+    )
+
+
 def test_c2_fat32_boot_sector(tmp_path: Path) -> None:
-    """Generated volume has a valid FAT32 boot sector (0xAA55, BPB, media 0xF8)."""
+    """Generated volume has a valid FAT32 boot sector (0xAA55, BPB, media 0xF8,
+    FAT32 type string, correct root cluster, FSInfo and backup sector refs)."""
     m = _run_generator(tmp_path)
     image_data = Path(m["image_path"]).read_bytes()
 
@@ -80,21 +91,80 @@ def test_c2_fat32_boot_sector(tmp_path: Path) -> None:
     spc = image_data[0x0D]
     assert spc == 8
 
-    # Media descriptor = 0xF8 (fixed disk) — offset 0x15, 1 byte
+    # Reserved sectors = 32
+    reserved = struct.unpack_from("<H", image_data, 0x0E)[0]
+    assert reserved == 32
+
+    # Number of FATs = 2
+    num_fats = image_data[0x10]
+    assert num_fats == 2
+
+    # Media descriptor = 0xF8 (fixed disk)
     media = image_data[0x15]
     assert media == 0xF8
 
-    # FAT type string at offset 0x52
-    fstype = image_data[0x52:0x5A]
-    assert fstype == b"FAT32   "
-
-    # Total sectors 32 at offset 0x20
+    # Total sectors 32
     total_sectors = struct.unpack_from("<I", image_data, 0x20)[0]
     assert total_sectors == m["image_size"] // 512
 
-    # Sectors per FAT at offset 0x24
+    # Sectors per FAT
     spf = struct.unpack_from("<I", image_data, 0x24)[0]
     assert spf == m["sectors_per_fat"]
+
+    # Root directory cluster = 2
+    root_cluster = struct.unpack_from("<I", image_data, 0x2C)[0]
+    assert root_cluster == 2
+
+    # FAT type string
+    fstype = image_data[0x52:0x5A]
+    assert fstype == b"FAT32   "
+
+    # FSInfo sector reference = 1
+    fsinfo_sector = struct.unpack_from("<H", image_data, 0x30)[0]
+    assert fsinfo_sector == 1
+
+    # Backup boot sector reference = 6
+    backup_sector = struct.unpack_from("<H", image_data, 0x32)[0]
+    assert backup_sector == 6
+
+
+def test_c2_fsinfo_sector(tmp_path: Path) -> None:
+    """FSInfo sector (sector 1) has valid signatures and structure."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    fsinfo_off = 1 * 512
+
+    # Lead signature "RRaA"
+    lead = struct.unpack_from("<I", image_data, fsinfo_off)[0]
+    assert lead == 0x52526141
+
+    # Structure signature "aaRr"
+    struct_sig = struct.unpack_from("<I", image_data, fsinfo_off + 0x1E4)[0]
+    assert struct_sig == 0x61417272
+
+    # Free cluster count = 0xFFFFFFFF (unknown)
+    free_count = struct.unpack_from("<I", image_data, fsinfo_off + 0x1E8)[0]
+    assert free_count == 0xFFFFFFFF
+
+    # Next free cluster = 0xFFFFFFFF (unknown)
+    next_free = struct.unpack_from("<I", image_data, fsinfo_off + 0x1EC)[0]
+    assert next_free == 0xFFFFFFFF
+
+    # Trail signature 0xAA55
+    trail = struct.unpack_from("<H", image_data, fsinfo_off + 0x1FE)[0]
+    assert trail == 0xAA55
+
+
+def test_c2_backup_boot_sector(tmp_path: Path) -> None:
+    """Backup boot sector (sector 6) matches the primary boot sector."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    primary = image_data[0:512]
+    backup = image_data[6 * 512:6 * 512 + 512]
+    assert primary == backup, "Backup boot sector does not match primary"
+    assert struct.unpack_from("<H", backup, 0x1FE)[0] == 0xAA55
 
 
 def test_c2_deleted_files_marked_0xe5(tmp_path: Path) -> None:
@@ -103,15 +173,14 @@ def test_c2_deleted_files_marked_0xe5(tmp_path: Path) -> None:
     image_data = Path(m["image_path"]).read_bytes()
     cluster_size = m["cluster_size"]
 
-    # Root directory starts at cluster 2, mapped to data_region_offset in the image.
     data_region_offset = m["data_region_offset"]
-    dir_entries_per_cluster = cluster_size // 32
+    entries_per_cluster = cluster_size // 32
+
     deleted_found = False
     for placement in m["artifacts"]:
         if not placement["deleted"]:
             continue
-        # Scan directory clusters for this file's entry
-        for dc in range(dir_entries_per_cluster):
+        for dc in range(entries_per_cluster):
             cluster = 2 + dc
             if cluster >= m["total_clusters"]:
                 break
@@ -121,16 +190,14 @@ def test_c2_deleted_files_marked_0xe5(tmp_path: Path) -> None:
                 if len(entry) < 32:
                     break
                 if entry[0] == 0x00:
-                    # End-of-directory marker, stop scanning this cluster
                     break
                 if entry[0] == 0xE5:
-                    # Deleted entry: byte 0 is 0xE5 (replaces original first char),
-                    # real name continues at bytes 1-7 (space-padded in FAT)
                     name = entry[1:8].rstrip(b" \x00").decode("ascii", errors="replace")
                     ext = entry[8:11].rstrip(b" \x00").decode("ascii", errors="replace")
-                    expected_name = f"FILE{placement['id']:03d}.{placement['type'].upper()}"
+                    expected_name = "FILE{:03d}.{}".format(
+                        placement["id"], placement["type"].upper()
+                    )
                     base = expected_name.rsplit(".", 1)[0]
-                    # Byte 0 was replaced by 0xE5, so compare entry[1:] against base[1:]
                     if name == base[1:] and ext == expected_name.rsplit(".", 1)[-1]:
                         deleted_found = True
                         break
@@ -141,6 +208,118 @@ def test_c2_deleted_files_marked_0xe5(tmp_path: Path) -> None:
     assert deleted_found, "No deleted directory entry with 0xE5 marker found"
 
 
+def test_c2_deleted_clusters_freed_in_fat(tmp_path: Path) -> None:
+    """Deleted files have FAT entries set to 0 (free) in both FAT copies."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    fat_offset = 32 * 512  # RESERVED_SECTORS * SECTOR_SIZE
+    sectors_per_fat = m["sectors_per_fat"]
+
+    deleted = [a for a in m["artifacts"] if a["deleted"]]
+    assert len(deleted) > 0, "No deleted artifacts in corpus"
+
+    for art in deleted[:5]:
+        fc = art["first_cluster"]
+        # Check first FAT copy
+        entry1 = struct.unpack_from("<I", image_data, fat_offset + fc * 4)[0]
+        # Check second FAT copy
+        entry2 = struct.unpack_from(
+            "<I", image_data, fat_offset + sectors_per_fat * 512 + fc * 4
+        )[0]
+        assert entry1 == 0, (
+            "Deleted file {} cluster {}: FAT1 entry 0x{:08X}, expected 0 (free)".format(
+                art["id"], fc, entry1
+            )
+        )
+        assert entry2 == 0, (
+            "Deleted file {} cluster {}: FAT2 entry 0x{:08X}, expected 0 (free)".format(
+                art["id"], fc, entry2
+            )
+        )
+
+
+def test_c2_non_deleted_clusters_allocated_in_fat(tmp_path: Path) -> None:
+    """Non-deleted files have FAT entries allocated (non-zero) in both FAT copies."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    fat_offset = 32 * 512  # RESERVED_SECTORS * SECTOR_SIZE
+    sectors_per_fat = m["sectors_per_fat"]
+
+    non_deleted = [a for a in m["artifacts"] if not a["deleted"]]
+    assert len(non_deleted) > 0, "No non-deleted artifacts in corpus"
+
+    for art in non_deleted[:5]:
+        fc = art["first_cluster"]
+        entry1 = struct.unpack_from("<I", image_data, fat_offset + fc * 4)[0]
+        entry2 = struct.unpack_from(
+            "<I", image_data, fat_offset + sectors_per_fat * 512 + fc * 4
+        )[0]
+        assert entry1 != 0, (
+            "Non-deleted file {} cluster {}: FAT1 entry is 0 (free), expected allocated".format(
+                art["id"], fc
+            )
+        )
+        assert entry2 != 0, (
+            "Non-deleted file {} cluster {}: FAT2 entry is 0 (free), expected allocated".format(
+                art["id"], fc
+            )
+        )
+
+
+def test_c2_directory_entry_logical_size(tmp_path: Path) -> None:
+    """Directory entry file size field holds logical_length, not padded length."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    data_region_offset = m["data_region_offset"]
+    cluster_size = m["cluster_size"]
+    entries_per_cluster = cluster_size // 32
+
+    checked = 0
+    for placement in m["artifacts"]:
+        if checked >= 5:
+            break
+        expected_name = "FILE{:03d}.{}".format(placement["id"], placement["type"].upper())
+
+        for dc in range(entries_per_cluster):
+            cluster = 2 + dc
+            if cluster >= m["total_clusters"]:
+                break
+            cluster_offset = data_region_offset + (cluster - 2) * cluster_size
+            for i in range(0, cluster_size, 32):
+                entry = image_data[cluster_offset + i:cluster_offset + i + 32]
+                if len(entry) < 32:
+                    break
+                if entry[0] == 0x00:
+                    break
+                name_raw = entry[0:8]
+                ext_raw = entry[8:11]
+                if entry[0] == 0xE5:
+                    name_str = name_raw[1:].rstrip(b" \x00").decode("ascii", errors="replace")
+                else:
+                    name_str = name_raw.rstrip(b" \x00").decode("ascii", errors="replace")
+                ext_str = ext_raw.rstrip(b" \x00").decode("ascii", errors="replace")
+                fname = name_str + "." + ext_str
+                if fname == expected_name:
+                    entry_size = struct.unpack_from("<I", entry, 0x1C)[0]
+                    assert entry_size == placement["logical_length"], (
+                        "id={} dir_entry_size={} != logical_length={}".format(
+                            placement["id"], entry_size, placement["logical_length"]
+                        )
+                    )
+                    assert entry_size != placement["length"], (
+                        "id={} dir_entry_size should be logical_length, not padded length".format(
+                            placement["id"]
+                        )
+                    )
+                    checked += 1
+                    break
+            if checked >= 5:
+                break
+
+
 def test_c2_deleted_content_recoverable(tmp_path: Path) -> None:
     """Deleted file content remains in data clusters and matches SHA-256."""
     m = _run_generator(tmp_path)
@@ -149,7 +328,7 @@ def test_c2_deleted_content_recoverable(tmp_path: Path) -> None:
     deleted = [a for a in m["artifacts"] if a["deleted"]]
     assert len(deleted) > 0, "No deleted artifacts in corpus"
 
-    for art in deleted[:3]:  # spot-check first 3 deleted
+    for art in deleted[:3]:
         offset = art["offset"]
         expected_sha = art["sha256"]
         logical = art["logical_length"]
@@ -173,7 +352,7 @@ def test_c2_logical_and_length_fields(tmp_path: Path) -> None:
 
 def test_c2_all_types_present(tmp_path: Path) -> None:
     """All three format types appear in the corpus."""
-    m = _run_generator(tmp_path, size_mib=32)
+    m = _run_generator(tmp_path, size_mib=280)
     types = {art["type"] for art in m["artifacts"]}
     expected = {"jpg", "png", "zip"}
     assert expected.issubset(types), f"Missing types: {expected - types}"

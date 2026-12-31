@@ -87,10 +87,12 @@ def _carve_and_measure(conn, settings, image_id, image_row, case_id=1):
 def _completeness(recovery: dict, expected: dict) -> float:
     """Completeness ratio for a partial recovery.
 
-    recovered_length / expected_length, clamped to [0, 1].
+    recovered_length / expected_logical_length, clamped to [0, 1].
+    Uses logical_length (actual file bytes) rather than padded allocation
+    size, so the metric reflects actual recoverable content.
     """
     rec_len = recovery.get("length", 0)
-    exp_len = expected.get("length") or expected.get("padded_length", 0)
+    exp_len = expected.get("logical_length") or expected.get("length", 0)
     if exp_len <= 0:
         return 0.0
     return min(rec_len, exp_len) / exp_len
@@ -147,7 +149,7 @@ def score_carve_results(recoveries, expected_artifacts):
                 "expected_type": exp.get("type"),
                 "expected_offset": exp["offset"],
                 "recovery_length": rec.get("length", 0),
-                "expected_length": exp.get("length") or exp.get("padded_length", 0),
+                "expected_length": exp.get("logical_length") or exp.get("length", 0),
                 "completeness": _completeness(rec, exp),
                 "recovery_sha256": rec.get("sha256"),
                 "expected_sha256": exp.get("sha256"),

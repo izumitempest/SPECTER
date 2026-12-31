@@ -3,15 +3,19 @@
 
 Builds a genuine FAT32 volume populated with known test files, then deletes
 the intended files using FAT directory-entry manipulation (first byte = 0xE5).
-The deleted file content remains in the data clusters and is available for
-carving from unallocated space.
+Deleted files have their data clusters freed in both FAT copies while their
+original bytes remain in the data region, available for carving.
 
-No mtools dependency: the FAT32 boot sector, FAT tables, directory entries,
-and cluster chains are written directly in Python for reproducibility and
-portability.
+No mtools dependency: the FAT32 boot sector, FSInfo sector, backup boot
+sector, FAT tables, directory entries, and cluster chains are written
+directly in Python for reproducibility and portability.
+
+A FAT32 volume requires at least 65,526 data clusters (Microsoft FAT
+specification). The default image size is 512 MiB, which yields ~130,812
+data clusters — comfortably above the FAT32 classification boundary.
 
 Usage:
-    python generate_c2.py --output c2.dd --size 64MiB
+    python generate_c2.py --output c2.dd --size-mib 512
 """
 
 from __future__ import annotations
@@ -22,6 +26,10 @@ import json
 import random
 import struct
 from pathlib import Path
+
+# Minimum data clusters for a volume to be classified as FAT32.
+# Microsoft FAT specification: FAT32 requires >= 65,526 data clusters.
+MIN_FAT32_CLUSTERS = 66_000  # comfortably above the 65,526 boundary
 
 
 def _pad_to_alignment(data: bytes, alignment: int = 512) -> bytes:
@@ -86,11 +94,16 @@ NUM_FATS = 2
 MEDIA_DESCRIPTOR = 0xF8  # Fixed disk
 BOOT_SIGNATURE = 0xAA55
 EXTENDED_BOOT_SIG = 0x29
+FSINFO_LEAD_SIG = 0x52526141  # "RRaA"
+FSINFO_STRUCT_SIG = 0x61417272  # "aaRr"
+FSINFO_TRAIL_SIG = 0xAA55
 
 
 def _fat32_boot_sector(
     total_sectors: int,
     sectors_per_fat: int,
+    fsinfo_sector: int = 1,
+    backup_boot_sector: int = 6,
     hidden_sectors: int = 0,
 ) -> bytes:
     """Build a FAT32 boot sector (VBR) with BIOS Parameter Block."""
@@ -98,10 +111,6 @@ def _fat32_boot_sector(
     # Data region starts after reserved + FATs
 
     root_cluster = 2
-    fsinfo_sector = 1
-    backup_boot_sector = 6
-
-    # Volume serial (deterministic from seed below)
     volume_serial = 0x12345678
 
     boot = bytearray(SECTOR_SIZE)
@@ -132,7 +141,7 @@ def _fat32_boot_sector(
     struct.pack_into("<H", boot, 0x2A, 0)  # FAT version
     struct.pack_into("<I", boot, 0x2C, root_cluster)  # Root directory cluster
     struct.pack_into("<H", boot, 0x30, fsinfo_sector)  # FS info sector
-    struct.pack_into("<H", boot, 0x32, backup_boot_sector)  # Backup boot
+    struct.pack_into("<H", boot, 0x32, backup_boot_sector)  # Backup boot sector
     # Reserved 0x36-0x3D stays zero
     boot[0x42] = 0x80  # Physical drive number
     boot[0x44] = EXTENDED_BOOT_SIG  # Extended boot signature
@@ -144,6 +153,40 @@ def _fat32_boot_sector(
     struct.pack_into("<H", boot, 0x1FE, BOOT_SIGNATURE)
 
     return bytes(boot)
+
+
+def _build_fsinfo_sector(total_clusters: int) -> bytes:
+    """Build a FAT32 FSInfo sector.
+
+    Layout (512 bytes):
+      0x000-0x003: Lead Signature (0x52526141 = "RRaA")
+      0x004-0x1E3: Reserved (zeros)
+      0x1E4-0x1E7: Structure Signature (0x61417272 = "aaRr")
+      0x1E8-0x1EB: Free Cluster Count (0xFFFFFFFF = unknown)
+      0x1EC-0x1EF: Next Free Cluster (0xFFFFFFFF = unknown)
+      0x1F0-0x1FE: Reserved (zeros)
+      0x1FE-0x1FF: Trail Signature (0xAA55)
+    """
+    fsinfo = bytearray(SECTOR_SIZE)
+
+    # Lead signature
+    struct.pack_into("<I", fsinfo, 0x000, FSINFO_LEAD_SIG)
+
+    # Structure signature
+    struct.pack_into("<I", fsinfo, 0x1E4, FSINFO_STRUCT_SIG)
+
+    # Free cluster count (0xFFFFFFFF = unknown, not computed)
+    struct.pack_into("<I", fsinfo, 0x1E8, 0xFFFFFFFF)
+
+    # Next free cluster (0xFFFFFFFF = unknown)
+    struct.pack_into("<I", fsinfo, 0x1EC, 0xFFFFFFFF)
+
+    # Reserved 0x1F0-0x1FE stays zero
+
+    # Trail signature
+    struct.pack_into("<H", fsinfo, 0x1FE, FSINFO_TRAIL_SIG)
+
+    return bytes(fsinfo)
 
 
 def _fat_entry(next_cluster: int, eoc: bool = False, bad: bool = False) -> int:
@@ -164,6 +207,7 @@ def _build_fat_tables(
 
     cluster_chains maps first cluster -> list of clusters in order (chain).
     The last cluster in each chain is marked EOC.
+    Clusters NOT in any chain are free (entry value 0).
     """
 
     fat = bytearray(sectors_per_fat * SECTOR_SIZE)
@@ -197,7 +241,11 @@ def _dir_entry(
     deleted: bool = False,
     attributes: int = 0x20,  # Archive
 ) -> bytes:
-    """Build a 32-byte FAT directory entry."""
+    """Build a 32-byte FAT directory entry.
+
+    The `size` parameter should be the original logical file size
+    (not the cluster-padded allocation size).
+    """
     entry = bytearray(32)
 
     # Split name into base and extension
@@ -217,23 +265,36 @@ def _dir_entry(
     # 0x00-0x07: Filename
     # 0x08-0x0A: Extension
     # 0x0B: Attributes
-    # 0x0C-0x15: Reserved (create time tenths at 0x0D, create time 0x0E-0x0F,
-    #            create date 0x10-0x11, last access date 0x12-0x13)
+    # 0x0C-0x15: Reserved
     # 0x14-0x15: First cluster high
     # 0x16-0x17: Modify time
     # 0x18-0x19: Modify date
     # 0x1A-0x1B: First cluster low
-    # 0x1C-0x1F: File size
+    # 0x1C-0x1F: File size (logical size, not padded)
     struct.pack_into("<H", entry, 0x14, (cluster >> 16) & 0xFFFF)  # First cluster high
     struct.pack_into("<H", entry, 0x16, 0x0000)  # Modify time
     struct.pack_into("<H", entry, 0x18, 0x0000)  # Modify date
     struct.pack_into("<H", entry, 0x1A, cluster & 0xFFFF)  # First cluster low
-    struct.pack_into("<I", entry, 0x1C, size)  # File size
+    struct.pack_into("<I", entry, 0x1C, size)  # File size (logical)
 
     if deleted:
         entry[0x00] = 0xE5  # Mark as deleted
 
     return bytes(entry)
+
+
+def _classify_fat(total_clusters: int) -> str:
+    """Classify FAT volume type by data cluster count (Microsoft spec).
+
+    FAT12: < 4,085 clusters
+    FAT16: 4,085 to 65,525 clusters
+    FAT32: >= 65,526 clusters
+    """
+    if total_clusters < 4085:
+        return "FAT12"
+    if total_clusters < 65526:
+        return "FAT16"
+    return "FAT32"
 
 
 def build_c2_image(
@@ -246,10 +307,12 @@ def build_c2_image(
 
     Creates a real FAT32 volume with:
     - Valid boot sector with BIOS Parameter Block
+    - FSInfo sector (sector 1) and backup boot sector (sector 6)
     - Two FAT tables
     - Root directory in cluster 2 (spans multiple clusters)
     - Files stored in data clusters with directory entries
-    - A fraction of files marked deleted (0xE5 first byte)
+    - Deleted files: directory entry marked 0xE5, FAT clusters freed,
+      original bytes left untouched in data region
 
     Returns a dict with expected artifact metadata for scoring.
     """
@@ -258,33 +321,50 @@ def build_c2_image(
     target_bytes = size_mib * 1024 * 1024
     total_sectors = target_bytes // SECTOR_SIZE
 
-    # Compute sectors per FAT
+    # Compute sectors per FAT (iterative refinement)
     data_sectors_estimate = total_sectors - RESERVED_SECTORS
     clusters_estimate = data_sectors_estimate // SECTORS_PER_CLUSTER
     sectors_per_fat = max(
         1, (clusters_estimate * 4 + SECTOR_SIZE - 1) // SECTOR_SIZE
     )
-    # Iterate once to refine
-    data_start = RESERVED_SECTORS + NUM_FATS * sectors_per_fat
-    data_sectors = total_sectors - data_start
-    total_clusters = data_sectors // SECTORS_PER_CLUSTER
-    sectors_per_fat = max(
-        1, (total_clusters * 4 + SECTOR_SIZE - 1) // SECTOR_SIZE
-    )
+    for _ in range(3):
+        data_start = RESERVED_SECTORS + NUM_FATS * sectors_per_fat
+        data_sectors = total_sectors - data_start
+        total_clusters = data_sectors // SECTORS_PER_CLUSTER
+        sectors_per_fat = max(
+            1, (total_clusters * 4 + SECTOR_SIZE - 1) // SECTOR_SIZE
+        )
 
-    # Recompute with final sectors_per_fat
+    # Final values
     data_start = RESERVED_SECTORS + NUM_FATS * sectors_per_fat
     data_sectors = total_sectors - data_start
     total_clusters = data_sectors // SECTORS_PER_CLUSTER
+
+    # Verify FAT32 classification
+    fat_type = _classify_fat(total_clusters)
+    if fat_type != "FAT32":
+        raise ValueError(
+            f"Image size {size_mib} MiB yields {total_clusters} data clusters, "
+            f"classified as {fat_type}. FAT32 requires >= {MIN_FAT32_CLUSTERS} "
+            f"data clusters. Increase --size-mib."
+        )
 
     # Byte offset of the data region (where cluster 2 begins)
     data_region_offset = data_start * SECTOR_SIZE
 
     image = bytearray(target_bytes)
 
-    # --- Write boot sector ---
+    # --- Write boot sector (sector 0) ---
     boot = _fat32_boot_sector(total_sectors, sectors_per_fat)
     image[0:SECTOR_SIZE] = boot
+
+    # --- Write FSInfo sector (sector 1) ---
+    fsinfo = _build_fsinfo_sector(total_clusters)
+    image[SECTOR_SIZE : SECTOR_SIZE + len(fsinfo)] = fsinfo
+
+    # --- Write backup boot sector (sector 6) ---
+    backup_offset = 6 * SECTOR_SIZE
+    image[backup_offset : backup_offset + SECTOR_SIZE] = boot
 
     # --- Build root directory starting at cluster 2 ---
     # Directory entries are 32 bytes; one cluster holds CLUSTER_SIZE // 32 entries.
@@ -295,17 +375,19 @@ def build_c2_image(
 
     # --- Build file data and cluster chains ---
     # File data starts after the root directory clusters.
+    # Data is written for ALL files first (including deleted ones) so that
+    # deleted file bytes remain in the data region for carving even though
+    # their FAT entries are freed.
     alignment = CLUSTER_SIZE
     current_cluster = 2 + dir_clusters_needed  # First data cluster after root dir
     cluster_chains: dict[int, list[int]] = {2: dir_cluster_chain}  # root dir chain
-    file_placements: list[dict] = []  # (cluster, size, logical_size, deleted, type, seed)
+    deleted_clusters: set[int] = set()  # clusters of deleted files (freed in FAT)
+    file_placements: list[dict] = []
 
-    type_index = 0
     file_id = 0
 
     while current_cluster < total_clusters and file_id < 1000:
         type_label, builder = FILE_BUILDERS_C2[file_id % len(FILE_BUILDERS_C2)]
-        type_index += 1
 
         payload = builder(seed + file_id)
         logical_size = len(payload)
@@ -318,9 +400,9 @@ def build_c2_image(
         if current_cluster + clusters_needed > total_clusters:
             break
 
-        # Build cluster chain for this file
+        is_deleted = rng.random() < delete_fraction
+
         chain = list(range(current_cluster, current_cluster + clusters_needed))
-        cluster_chains[current_cluster] = chain
 
         # Write file data to clusters using correct cluster-to-offset mapping
         for i, cluster in enumerate(chain):
@@ -332,14 +414,22 @@ def build_c2_image(
                 chunk = chunk + b"\x00" * (CLUSTER_SIZE - len(chunk))
             image[offset : offset + CLUSTER_SIZE] = chunk
 
-        is_deleted = rng.random() < delete_fraction
+        if not is_deleted:
+            # Only non-deleted files have allocated clusters in the FAT.
+            cluster_chains[current_cluster] = chain
+        else:
+            # Deleted file: directory entry marked 0xE5, FAT entries stay
+            # free (0), but the original bytes remain in the data region
+            # for carving. Track these clusters so the random-fill step
+            # does not overwrite them.
+            deleted_clusters.update(chain)
 
         file_placements.append(
             {
                 "id": file_id,
                 "type": type_label,
                 "first_cluster": current_cluster,
-                "clusters": clusters_needed,
+                "clusters": clusters_needed if not is_deleted else 0,
                 "logical_size": logical_size,
                 "padded_size": len(padded_payload),
                 "sha256": hashlib.sha256(payload).hexdigest(),
@@ -351,6 +441,7 @@ def build_c2_image(
         current_cluster += clusters_needed
 
     # --- Build FAT tables ---
+    # Only non-deleted file chains + root directory are allocated.
     fat_bytes = _build_fat_tables(sectors_per_fat, cluster_chains, total_clusters)
     fat_offset = RESERVED_SECTORS * SECTOR_SIZE
     image[fat_offset : fat_offset + len(fat_bytes)] = fat_bytes
@@ -365,7 +456,7 @@ def build_c2_image(
         entry = _dir_entry(
             fname,
             placement["first_cluster"],
-            placement["padded_size"],
+            placement["logical_size"],  # logical size, not padded
             deleted=placement["deleted"],
         )
         image[dir_offset : dir_offset + 32] = entry
@@ -376,10 +467,12 @@ def build_c2_image(
         image[dir_offset] = 0x00
 
     # --- Fill remaining data clusters with random data ---
-    # Skip clusters used by file data or the root directory.
+    # Skip clusters used by file data (cluster_chains) or by deleted files
+    # (deleted_clusters), so deleted file bytes remain intact for carving.
     used_clusters = set()
     for chain in cluster_chains.values():
         used_clusters.update(chain)
+    used_clusters.update(deleted_clusters)
 
     for cluster in range(2, total_clusters):
         if cluster not in used_clusters:
@@ -421,6 +514,7 @@ def build_c2_image(
         "sectors_per_fat": sectors_per_fat,
         "cluster_size": CLUSTER_SIZE,
         "data_region_offset": data_region_offset,
+        "fat_type": fat_type,
     }
     manifest_path = image_path.with_suffix(image_path.suffix + ".json")
     manifest_path.write_text(json.dumps(manifest, indent=2))
@@ -436,12 +530,14 @@ def build_c2_image(
         "sectors_per_fat": sectors_per_fat,
         "cluster_size": CLUSTER_SIZE,
         "data_region_offset": data_region_offset,
+        "fat_type": fat_type,
     }
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build C2 FAT32 corpus image")
     parser.add_argument("--output", required=True, help="Output image path")
-    parser.add_argument("--size-mib", type=int, default=64, help="Image size in MiB")
+    parser.add_argument("--size-mib", type=int, default=512, help="Image size in MiB")
     parser.add_argument("--seed", type=int, default=2026, help="Random seed")
     parser.add_argument(
         "--delete-fraction",
@@ -469,6 +565,7 @@ def main() -> None:
                 "sectors_per_fat": result["sectors_per_fat"],
                 "cluster_size": result["cluster_size"],
                 "data_region_offset": result["data_region_offset"],
+                "fat_type": result["fat_type"],
                 "artifacts": result["artifacts"],
                 "seed": result["seed"],
             },

@@ -20,8 +20,9 @@ byte-exact recovery requirement.
   - `score_carve_results` now requires SHA-256 equality + type match at the
     expected offset for a true positive.
   - Partial recoveries (correct offset, unverifiable/wrong content) are
-    reported separately with a completeness ratio (recovered_length /
-    expected_length).
+    reported separately with a completeness ratio using `logical_length`
+    (actual file bytes) as the denominator, not the cluster-padded allocation
+    size, so the metric reflects actual recoverable content.
   - Duplicate recoveries at an already-matched offset count as false positives.
   - False positives = recoveries with no expected artifact at their offset.
   - False negatives = expected artifacts with no matching recovery.
