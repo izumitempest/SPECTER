@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}{{ summary.case.name }} — SPECTER console{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>
+        {{ summary.case.name }}
+        <span class="chip {% if summary.case.status == 'open' %}chip--ok{% else %}chip--warn{% endif %}">
+          {{ summary.case.status }}
+        </span>
+      </h2>
+      <span class="note">
+        Case {{ summary.case.id }} · created {{ summary.case.created_at }} ·
+        <a href="/audit?case={{ summary.case.id }}">audit chain</a>
+      </span>
+    </div>
+    <div class="strip">
+      <div class="strip__cell"><div class="strip__label">Images</div>
+        <div class="strip__value">{{ summary.images }}</div></div>
+      <div class="strip__cell"><div class="strip__label">Artifacts</div>
+        <div class="strip__value">{{ summary.artifacts }}</div></div>
+      <div class="strip__cell"><div class="strip__label">Audit entries</div>
+        <div class="strip__value">{{ summary.audit_entries }}</div></div>
+      <div class="strip__cell"><div class="strip__label">Chain head (seq)</div>
+        <div class="strip__value">{{ summary.audit_last_seq or 0 }}</div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Register an image</h2>
+      <span class="note">Path on this machine. Registering never writes to the image.</span>
+    </div>
+    <form method="post" action="/cases/{{ summary.case.id }}/images">
+      <div class="field">
+        <label for="path">Image path</label>
+        <input id="path" name="path" required autocomplete="off" />
+        <span class="hint">
+          With a copy, the image is copied into <code>cases/{{ summary.case.id }}/verified</code>
+          and the copy is recorded. The copy's size, mtime and inode are stored, but no
+          step compares them yet, so a replaced source is not detected automatically.
+        </span>
+      </div>
+      <div class="button-row">
+        <button class="button" type="submit">Register image</button>
+        <label><input type="checkbox" name="keep_copy" value="1" /> keep a verified copy</label>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Images</h2>
+      <span class="note">Hash first: the whole-image digest is what later checks compare against.</span>
+    </div>
+    {% if images %}
+      <div class="table-wrap">
+        <table class="grid">
+          <caption>Registered images for this case.</caption>
+          <thead>
+            <tr>
+              <th>ID</th><th>Path</th><th>Size</th><th>Whole-image SHA-256</th>
+              <th>Chunks</th><th>Artifacts</th><th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for image in images %}
+              <tr>
+                <td class="num">{{ image.id }}</td>
+                <td class="mono">{{ image.path }}</td>
+                <td class="num">{{ image.size }}</td>
+                <td class="mono">{{ image.whole_image_sha256 or 'not hashed' }}</td>
+                <td class="num">{{ (image.chunk_size or 0) }}</td>
+                <td class="num">
+                  {{ image.artifact_count }}
+                  {% if image.high_confidence or image.low_confidence %}
+                    <span class="note">({{ image.high_confidence }} high,
+                      {{ image.low_confidence }} low)</span>
+                  {% endif %}
+                </td>
+                <td class="actions">
+                  <form class="inline" method="post" action="/images/{{ image.id }}/hash">
+                    <button class="button button--quiet" type="submit">Hash</button>
+                  </form>
+                  <form class="inline" method="post" action="/images/{{ image.id }}/carve">
+                    <button class="button" type="submit">Carve</button>
+                  </form>
+                  <a href="/images/{{ image.id }}/fat" class="button button--quiet">FAT names</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">
+        Carving runs inside the request that starts it, because there is no background
+        worker yet. The page waits for the scan to finish and then reports what was
+        recovered. On a large image that wait is the point of the exercise, not a
+        defect in the page.
+      </p>
+    {% else %}
+      <div class="empty">No images registered in this case yet.</div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Submit Job</h2>
+      <span class="note">Submit a hash or carve job for an image. Jobs run synchronously in the request.</span>
+    </div>
+    <form method="post" action="/jobs">
+      <input type="hidden" name="case_id" value="{{ summary.case.id }}" />
+      <div class="field">
+        <label for="type">Job type</label>
+        <select id="type" name="type">
+          <option value="hash">Hash (acquisition hashing)</option>
+          <option value="carve">Carve (file recovery)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="image_id">Image</label>
+        <select id="image_id" name="image_id">
+          <option value="">-- select an image --</option>
+          {% for image in images %}
+          <option value="{{ image.id }}">{{ image.id }} &middot; {{ image.path }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="button" type="submit">Submit Job</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head"><h2>Triage Findings</h2></div>
+    <div class="button-row">
+      <a href="/cases/{{ summary.case.id }}/triage-findings" class="button">View Findings</a>
+    </div>
+    <p class="note">Triage findings are keyword and regex search results stored
+    across all artifacts in this case. Run
+    <code>specter triage-search &lt;case&gt; &lt;image&gt; --literal TERM</code>
+    to populate them.</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head"><h2>Case Manifest</h2></div>
+    <div class="button-row">
+      <a href="/cases/{{ summary.case.id }}/manifest" class="button">View Manifest</button>
+    </div>
+    <p class="note">The manifest is the out-of-band anchor for case integrity.
+    It contains per-image whole-image SHA-256 and Merkle roots, the audit chain
+    head and sequence number, and a UTC timestamp. Export it out of band (print
+    or save to separate media) to detect tampering later.</p>
+  </section>
+{% endblock %}

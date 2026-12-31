@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from specter.audit.chain import canonical, entry_hash, genesis
@@ -28,7 +28,7 @@ MAX_BATCH = 500
 
 def utc_now_iso() -> str:
     """Current time as a UTC ISO-8601 string (advisory only; E-09)."""
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 @dataclass(frozen=True)
@@ -106,7 +106,11 @@ def append(
         timestamp=ts,
     )
     digest = entry_hash(payload)
-    ins = "INSERT INTO audit_entries (case_id, seq, prev_hash, payload, entry_hash, actor, actor_role, recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ins = (
+        "INSERT INTO audit_entries "
+        "(case_id, seq, prev_hash, payload, entry_hash, actor, actor_role, recorded_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    )
     conn.execute(ins, (case_id, seq, prev_hash, canonical(payload), digest, actor, actor_role, ts))
     return digest
 
@@ -118,7 +122,10 @@ def verify(conn: sqlite3.Connection, case_id: int) -> ChainReport:
     the previous entry (genesis for entry 1); ``entry_hash`` recomputes from
     the stored canonical payload. Returns the first break's seq if found.
     """
-    q = "SELECT seq, prev_hash, payload, entry_hash FROM audit_entries WHERE case_id = ? ORDER BY seq"
+    q = (
+        "SELECT seq, prev_hash, payload, entry_hash "
+        "FROM audit_entries WHERE case_id = ? ORDER BY seq"
+    )
     rows = conn.execute(q, (case_id,)).fetchall()
 
     expected_prev = genesis(case_id)

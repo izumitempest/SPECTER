@@ -30,19 +30,25 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
             if pos + 8 > limit:
                 raise ValueError
             box_size = int.from_bytes(bytes(buf[pos : pos + 4]), "big")
-            box_type = bytes(buf[pos + 4 : pos + 8])
             if box_size == 1:
                 # 64-bit largesize follows the type field.
                 if pos + 16 > limit:
                     raise ValueError
                 box_size = int.from_bytes(bytes(buf[pos + 8 : pos + 16]), "big")
-            if box_size == 0:
+                if box_size < 16:
+                    raise ValueError
+            elif box_size == 0:
                 return Recovery("mp4", offset, limit - offset, "high")
+            elif box_size < 8:
+                # Degenerate box: would advance < header size — reject fast
+                # instead of crawling byte-by-byte (§9.3.4).
+                raise ValueError
             end = pos + box_size
             if end > limit:
                 raise ValueError
+            if end == limit:
+                # Chain ends exactly at the cap/image end — a clean file.
+                return Recovery("mp4", offset, limit - offset, "high")
             pos = end
-            if pos >= limit:
-                raise ValueError
     except ValueError:
         return Recovery("mp4", offset, limit - offset, "low")

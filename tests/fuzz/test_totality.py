@@ -41,10 +41,11 @@ def test_parsers_never_raise_on_random_bytes() -> None:
             data = data[:spot] + magic + data[spot:]
         for parser in PARSERS:
             r = parser(data, 0, 4096)
-            # Invariants from §9.3 totality:
+            # Invariants from §9.3 totality: never beyond the buffer, never
+            # beyond the safety cap.
             if r is not None:
-                assert r.end <= 4096 + 4, (parser.__module__, r)
-                assert r.end <= len(data) + 4096 or r.end <= 4096
+                assert r.end <= len(data), (parser.__module__, r)
+                assert r.length <= 4096, (parser.__module__, r)
 
 
 def test_alignment_and_cap_terminates() -> None:

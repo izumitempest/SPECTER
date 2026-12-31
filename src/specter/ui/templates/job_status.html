@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job.id }} — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/cases/{{ case_id }}">
+    <button class="button button--quiet" type="submit">Back to case</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Job {{ job.id }}</h2>
+      <span class="note">
+        Case: <a href="/cases/{{ case_id }}">{{ case_name }}</a> &middot;
+        Type: {{ job.type }} &middot; Submitted: {{ job.created_at }}
+      </span>
+    </div>
+
+    <div class="strip">
+      <div class="strip__cell">
+        <div class="strip__label">Status</div>
+        <div class="strip__value chip
+          {% if job.status == 'done' %}chip--ok{% elif job.status == 'failed' %}chip--crit{% elif job.status == 'paused_disk' %}chip--warn{% else %}chip--accent{% endif %}">
+          {{ job.status }}
+        </div>
+      </div>
+      <div class="strip__cell">
+        <div class="strip__label">Submitted by</div>
+        <div class="strip__value">{{ job.submitted_by }}</div>
+      </div>
+      <div class="strip__cell">
+        <div class="strip__label">Started</div>
+        <div class="strip__value">{{ job.started_at or '—' }}</div>
+      </div>
+      <div class="strip__cell">
+        <div class="strip__label">Finished</div>
+        <div class="strip__value">{{ job.finished_at or '—' }}</div>
+      </div>
+      <div class="strip__cell">
+        <div class="strip__label">Error</div>
+        <div class="strip__value">{{ job.error or '—' }}</div>
+      </div>
+    </div>
+
+    <div class="panel__head"><h2>Job Parameters</h2></div>
+    <div class="table-wrap">
+      <table class="grid">
+        <tbody>
+          <tr><th class="mono">Type</th><td class="mono">{{ job.type }}</td></tr>
+          <tr><th class="mono">Params</th><td class="mono">{{ job.params }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

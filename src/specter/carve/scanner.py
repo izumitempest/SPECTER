@@ -12,8 +12,9 @@ Design rules pinned in the spec:
   rejected in O(1). ``alignment=0`` disables it.
 - **One cursor per job.** Recovered *and* attempted (cap-bounded fallback)
   regions are skipped — a candidate below the cursor is not re-processed.
-- **Masking is measured:** we track how many bytes the cursor skipped over
-  (``masked_bytes``) so §16.1 can report the masking rate alongside recall.
+- **Masking is measured:** ``masked_bytes`` counts bytes skipped under
+  *low-confidence fallback spans* only (spec §9.4: files lost inside fallback
+  regions) — a clean structural recovery is not masking loss.
 
 The kernel is intentionally small and boring: per window, find all magic
 offsets for all signatures, sort them, and let each parser decide. Anything
@@ -43,7 +44,7 @@ class ScanStats:
     candidates_rejected_o1: int  # alignment-filtered or O(1)-rejected
     candidates_parsed: int
     recovered: int
-    masked_bytes: int  # bytes skipped by cursor advance (§9.4 masking)
+    masked_bytes: int  # bytes skipped under low-confidence fallback spans (§9.4)
 
     def mb_per_s(self) -> float:
         return self.bytes_scanned / self.elapsed_s / (1024 * 1024) if self.elapsed_s else 0.0
@@ -67,6 +68,10 @@ def scan(
 
     Deterministic: same bytes + same parameters → identical output list.
     """
+    if window < 1:
+        raise ValueError("window must be >= 1 (zero would never advance)")
+    if safety_cap < 1:
+        raise ValueError("safety_cap must be >= 1")
     sigs = default_signatures() if signatures is None else signatures
     size = len(data)
     if size == 0:
@@ -89,7 +94,9 @@ def scan(
         # All hits in this window, for all signatures, in offset order.
         hits: list[tuple[int, Signature]] = []
         for sig in sigs:
-            pos = data.find(sig.magic, max(cursor, wstart) + sig.magic_delta, search_end + sig.magic_delta)
+            pos = data.find(
+                sig.magic, max(cursor, wstart) + sig.magic_delta, search_end + sig.magic_delta
+            )
             while pos != -1 and pos < search_end + sig.magic_delta:
                 header = pos - sig.magic_delta
                 if header >= wstart and header < wend:  # claim this window only
@@ -113,7 +120,8 @@ def scan(
             # Cursor advances past the recovered (or attempted) span (§9.4).
             new_cursor = recovery.end
             if new_cursor > cursor:
-                masked += new_cursor - cursor
+                if recovery.confidence == "low":
+                    masked += new_cursor - cursor
                 cursor = new_cursor
 
         wstart = wend

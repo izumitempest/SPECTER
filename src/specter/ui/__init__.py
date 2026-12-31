@@ -1,20 +1,25 @@
-"""UI layer — server-rendered Jinja2 templates + htmx (§11).
+"""The SPECTER web console (spec §11).
 
-The UI is deliberately server-rendered to keep the codebase Python-readable
-end-to-end. JavaScript is limited to ~300 lines and only powers hex-viewer
-navigation.
-
-Safety rule (§11): recovered files are served as
-``application/octet-stream`` and shown only as hex/text — they are
-attacker-controlled bytes and must never be rendered as their native type in
-a browser.
-
-Layout:
-
-- ``templates/`` — dashboard, case, triage, hex viewer, audit trail
-- ``static/``   — the small JavaScript/CSS bundle
-
-Tasks: M4-5.
+``build_console_app`` returns a FastAPI application that renders the case list, the
+image and artifact tables, a hex view of recovered bytes, and the audit chain. It is
+imported lazily so that the command line keeps working on a machine where the web
+extras are not installed.
 """
 
 from __future__ import annotations
+
+from typing import Any
+
+
+def build_console_app(settings: Any = None) -> Any:
+    """Build the console application.
+
+    Returns a FastAPI app. The import is inside the function so that
+    ``import specter.ui`` does not pull in FastAPI for a command-line-only install.
+    """
+    from specter.ui.server import build_console_app as _build
+
+    return _build(settings)
+
+
+__all__ = ["build_console_app"]

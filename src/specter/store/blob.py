@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import secrets
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -64,11 +63,18 @@ class BlobStore:
         sha = hashlib.sha256(content).hexdigest()
         final = self.root / sha
         # style: single-line literal + ? binds only (gate-scanner-safe)
-        insert = "INSERT INTO blobs (sha256, storage_path, size, refcount, status) VALUES (?, ?, ?, 1, 'active') ON CONFLICT (sha256) DO UPDATE SET refcount = refcount + 1"
+        insert = (
+            "INSERT INTO blobs (sha256, storage_path, size, refcount, status) "
+            "VALUES (?, ?, ?, 1, 'active') ON CONFLICT (sha256) DO UPDATE SET "
+            "refcount = refcount + 1"
+        )
         conn.execute(insert, (sha, str(final), len(content)))
         # Stage the temp copy; the caller renames after COMMIT.
         tmp = final.with_name(final.name + ".carving")
-        tmp.write_bytes(content)
+        with tmp.open("wb") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
         return BlobRef(sha256=sha, storage_path=self.root / sha, size=len(content))
 
     def commit_staged(
@@ -85,6 +91,15 @@ class BlobStore:
                 tmp.unlink(missing_ok=True)  # already materialized elsewhere
             else:
                 os.replace(tmp, final)
+        # Durability: the rename is only real once the directory entry is.
+        try:
+            dir_fd = os.open(self.root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass  # platform without directory fsync — rename is still atomic
         return pairs
 
 

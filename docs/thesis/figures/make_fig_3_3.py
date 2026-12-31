@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from svgkit import arrow, actor, ellipse, head, line, save, text
+from svgkit import actor, ellipse, head, line, save, text
 
 W, H = 1080, 900
 BX, BY, BW, BH = 330, 40, 700, 820
@@ -24,8 +24,8 @@ cases = [
     ("UC-7  Export case manifest", 660, True),
     ("UC-8  Search and filter artefacts", 760, True),
 ]
-for name, y, dashed in cases:
-    p += ellipse(BX + 330, BY + y + 40, 220, 44, name, dashed=dashed)
+for _name, y, dashed in cases:
+    p += ellipse(BX + 330, BY + y + 40, 220, 44, _name, dashed=dashed)
 
 p += ellipse(BX + 590, BY + 250, 190, 44, "UC-9  Run queued job", dashed=True)
 p += ellipse(BX + 590, BY + 700, 200, 44, "UC-10  Prove artefact", dashed=True)
@@ -33,11 +33,11 @@ p += ellipse(BX + 590, BY + 700, 200, 44, "UC-10  Prove artefact", dashed=True)
 p += actor(140, 380, "Examiner", "single analyst, CLI")
 p += actor(140, 700, "System", "proposed worker", dashed=True)
 
-for _name, y, dashed in cases:
-    if dashed:
+for _entry, y, dashed in cases:
+    if dashed:  # noqa: B007 - dashed use cases are drawn as a group below
         continue
     p += line(190, 400, BX + 110, BY + y + 40)
-for name, y, dashed in cases:
+for _name, y, dashed in cases:
     if dashed:
         p += line(190, 430, BX + 110, BY + y + 40, dashed=True)
 p += line(190, 720, BX + 495, BY + 290, dashed=True)

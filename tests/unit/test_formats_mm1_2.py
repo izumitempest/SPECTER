@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import zlib
-
 from specter.carve.formats import bmp as bmpm
 from specter.carve.formats import mp4 as mp4m
 from specter.carve.formats import pdf as pdfm
 from specter.carve.formats import pe as pem
 from specter.carve.formats import sqlite_fmt as sqlite_m
-
+from specter.carve.formats import zip as zipm
 
 # --- builders --------------------------------------------------------------
 
@@ -25,10 +23,19 @@ def _pe_minimal() -> bytes:
     dos = b"MZ" + b"\x00" * 0x3A + (0x80).to_bytes(4, "little")  # e_lfanew=0x80
     pad = b"\x00" * (0x80 - len(dos))
     pe_sig = b"PE\x00\x00"
-    # COFF: machine, #sections=1, timestamps, ptr-sym, #sym, opt-hdr-size=0, characteristics
-    coff = (0x014C).to_bytes(2, "little") + (0).to_bytes(4, "little") * 3 + (1).to_bytes(2, "little") + (0).to_bytes(2, "little") + (0).to_bytes(2, "little")
+    # COFF: machine, #sections=1, timestamps, ptr-sym, #sym, opt-hdr-size=0, characteristics.
+    # (The old fixture put the section count in the SizeOfOptionalHeader slot,
+    #  leaving NumberOfSections = 0.)
+    coff = (
+        (0x014C).to_bytes(2, "little")
+        + (1).to_bytes(2, "little")
+        + (0).to_bytes(4, "little") * 3
+        + (0).to_bytes(2, "little")
+        + (0).to_bytes(2, "little")
+    )
     # Image section header (40 bytes):
-    #   name(8) | vsize(4) | vaddr(4) | raw_size(4) | raw_ptr(4) | relo(4) | line(4) | nrelo(2) | nline(2) | char(4)
+    #   name(8) | vsize(4) | vaddr(4) | raw_size(4) | raw_ptr(4) |
+    #   relo(4) | line(4) | nrelo(2) | nline(2) | char(4)
     sect = (
         b".text\x00\x00\x00"
         + (0x10).to_bytes(4, "little")      # virtual size
@@ -163,3 +170,98 @@ class TestMp4:
         data = (0).to_bytes(4, "big") + b"ftyp" + b"isom" + b"\xAA" * 8
         r = mp4m.parse(data, 0, 4096)
         assert r is not None
+
+
+class TestPeOffsets:
+    def test_pe_at_offset_computes_exe_relative_end(self) -> None:
+        # CARVE-01: the artifact end is exe-relative, independent of image offset.
+        pe = _pe_minimal()
+        image = b"\x00" * 512 + pe
+        r = pem.parse(image, 512, 8192)
+        assert r is not None and r.confidence == "high"
+        assert r.length == 528
+        assert r.end == 512 + 528
+
+    def test_bogus_mz_is_rejected_not_carved(self) -> None:
+        # CARVE-02: MZ without a validatable PE never becomes a cap-sized artifact.
+        assert pem.parse(b"MZ" + b"\x00" * 510, 0, 4096) is None
+        assert pem.parse(b"MZ" + b"\x00" * 0x3A + (200).to_bytes(4, "little"), 0, 4096) is None
+
+
+class TestMp4Degenerate:
+    def test_degenerate_box_size_rejected(self) -> None:
+        # CARVE-06: box_size < 8 makes no forward progress — rejected fast.
+        data = (3).to_bytes(4, "big") + b"free" + b"\x00" * 32
+        r = mp4m.parse(data, 0, 4096)
+        assert r is None or r.confidence == "low"
+
+    def test_chain_ending_at_buffer_end_is_high(self) -> None:
+        # CARVE-06: an exact box chain reaching the buffer end is a clean file.
+        box = _box(b"ftyp", b"isom\x00\x00\x00\x00isom")
+        r = mp4m.parse(box, 0, 4096)
+        assert r is not None and r.confidence == "high"
+        assert r.end == len(box)
+
+
+class TestBmpDeclared:
+    def test_sub_header_declared_size_falls_back(self) -> None:
+        # CARVE-07: declared < 14 cannot be a BMP; clamp + low confidence.
+        data = b"BM" + (2).to_bytes(4, "little") + b"\x00" * 20
+        r = bmpm.parse(data, 0, 4096)
+        assert r is not None and r.confidence == "low"
+
+
+class TestZipEocdCount:
+    def test_eocd_count_mismatch_yields_low_confidence(self) -> None:
+        # CARVE-08: EOCD advertising more entries than the walk saw disqualifies "high".
+        name = b"a.txt"
+        body = b"hello"
+        local = (
+            b"PK\x03\x04"
+            + (20).to_bytes(2, "little")     # version needed
+            + (0).to_bytes(2, "little")      # flags
+            + (0).to_bytes(2, "little")      # method (stored)
+            + (0).to_bytes(2, "little") * 2  # mtime, mdate
+            + (0).to_bytes(4, "little")      # crc32 (not verified)
+            + len(body).to_bytes(4, "little") * 2  # comp/uncomp size
+            + len(name).to_bytes(2, "little")  # name len
+            + (0).to_bytes(2, "little")          # extra len
+            + name
+            + body
+        )
+        eocd = (
+            b"PK\x05\x06"
+            + (0).to_bytes(2, "little") * 2  # disk numbers
+            + (1).to_bytes(2, "little")      # entries on this disk
+            + (7).to_bytes(2, "little")      # entries total (lies)
+            + (22).to_bytes(4, "little")     # cd size
+            + (0).to_bytes(4, "little")      # cd offset
+            + (0).to_bytes(2, "little")      # comment len
+        )
+        data = local + eocd
+        r = zipm.parse(data, 0, 4096)
+        assert r is not None and r.confidence == "low"
+
+    def test_eocd_count_match_stays_high(self) -> None:
+        name = b"a.txt"
+        body = b"hello"
+        local = (
+            b"PK\x03\x04"
+            + (20).to_bytes(2, "little") + (0).to_bytes(2, "little") + (0).to_bytes(2, "little")
+            + (0).to_bytes(2, "little") * 2
+            + (0).to_bytes(4, "little")
+            + len(body).to_bytes(4, "little") * 2
+            + len(name).to_bytes(2, "little") + (0).to_bytes(2, "little")
+            + name + body
+        )
+        eocd = (
+            b"PK\x05\x06"
+            + (0).to_bytes(2, "little") * 2
+            + (1).to_bytes(2, "little")      # entries on this disk
+            + (1).to_bytes(2, "little")      # entries total (agrees with the walk)
+            + (22).to_bytes(4, "little")
+            + (0).to_bytes(4, "little")
+            + (0).to_bytes(2, "little")
+        )
+        r = zipm.parse(local + eocd, 0, 4096)
+        assert r is not None and r.confidence == "high"

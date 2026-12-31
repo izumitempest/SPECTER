@@ -26,6 +26,29 @@ POOL_STATUSES = ("queued", "running", "done", "failed", "paused_disk")
 IMAGE_SCOPED = {"hash", "carve"}
 
 
+def _audit_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    action: str,
+    audit: tuple[int, str, str] | None,
+) -> None:
+    """Co-commit a job lifecycle entry inside the caller's transaction."""
+    if audit is None:
+        return
+    case_id, actor, actor_role = audit
+    from specter.audit import writer
+
+    writer.append(
+        conn,
+        case_id=case_id,
+        actor=actor,
+        actor_role=actor_role,
+        action=action,
+        target={"job": job_id},
+        data={},
+    )
+
+
 class JobLockError(RuntimeError):
     """Another job already holds the image's carving lane (§4.1.1)."""
 
@@ -41,22 +64,52 @@ def submit(
 ) -> int:
     """Insert a job row; returns its id. Raises JobLockError if an active
     job for the same image exists and the caller refused to queue."""
+    owns_txn = not conn.in_transaction
+    if owns_txn:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        return _submit(
+            conn, case_id=case_id, type=type, params=params,
+            submitted_by=submitted_by, queue=queue, owns_txn=owns_txn,
+        )
+    except Exception:
+        if owns_txn:
+            conn.execute("ROLLBACK")
+        raise
+
+
+def _submit(
+    conn: sqlite3.Connection,
+    *,
+    case_id: int,
+    type: str,
+    params: dict[str, Any],
+    submitted_by: int,
+    queue: bool,
+    owns_txn: bool,
+) -> int:
     image_id = params.get("image_id")
     if type in IMAGE_SCOPED and image_id is not None:
         for row in conn.execute(
             "SELECT id, params FROM jobs WHERE case_id = ? AND status IN ('queued','running')",
             (case_id,),
         ):
-            if json.loads(row["params"]).get("image_id") == image_id:
+            if json.loads(row["params"] or "{}").get("image_id") == image_id:
                 if queue:
                     break  # allowed: it queues behind the active one
                 raise JobLockError(
                     f"image {image_id} already has an active job (job {row['id']})"
                 )
     # Single-line literal SQL; every value is bound via ?, never interpolated.
-    sql = "INSERT INTO jobs (case_id, type, params, status, submitted_by, created_at) VALUES (?, ?, ?, 'queued', ?, datetime('now'))"
+    sql = (
+        "INSERT INTO jobs (case_id, type, params, status, submitted_by, created_at) "
+        "VALUES (?, ?, ?, 'queued', ?, datetime('now'))"
+    )
     cur = conn.execute(sql, (case_id, type, json.dumps(params, sort_keys=True), submitted_by))
-    return int(cur.lastrowid)
+    if owns_txn:
+        conn.execute("COMMIT")
+    lastrowid = cur.lastrowid
+    return int(lastrowid) if lastrowid is not None else 0
 
 
 def _transition(
@@ -77,26 +130,42 @@ def _transition(
     conn.execute(sql, (status, error, job_id))
 
 
-def start(conn: sqlite3.Connection, job_id: int) -> None:
+def start(
+    conn: sqlite3.Connection, job_id: int, *, audit: tuple[int, str, str] | None = None
+) -> None:
     _transition(conn, job_id, "running", None)
+    _audit_job(conn, job_id, "job_started", audit)
 
 
-def finish(conn: sqlite3.Connection, job_id: int) -> None:
+def finish(
+    conn: sqlite3.Connection, job_id: int, *, audit: tuple[int, str, str] | None = None
+) -> None:
     _transition(conn, job_id, "done", None)
+    _audit_job(conn, job_id, "job_finished", audit)
 
 
-def fail(conn: sqlite3.Connection, job_id: int, error: str) -> None:
+def fail(
+    conn: sqlite3.Connection, job_id: int, error: str,
+    *, audit: tuple[int, str, str] | None = None,
+) -> None:
     _transition(conn, job_id, "failed", error)
+    _audit_job(conn, job_id, "job_failed", audit)
 
 
-def pause_disk(conn: sqlite3.Connection, job_id: int) -> None:
+def pause_disk(
+    conn: sqlite3.Connection, job_id: int, *, audit: tuple[int, str, str] | None = None
+) -> None:
     """Disk pre-flight tripped — job pauses, not fails (§4.1.3)."""
     _transition(conn, job_id, "paused_disk", None)
+    _audit_job(conn, job_id, "job_paused_disk", audit)
 
 
 def get(conn: sqlite3.Connection, job_id: int) -> dict[str, Any] | None:
-    sql = "SELECT id, case_id, type, params, status, submitted_by, created_at, started_at, finished_at, error FROM jobs WHERE id = ?"
+    sql = (
+        "SELECT id, case_id, type, params, status, submitted_by, created_at, "
+        "started_at, finished_at, error FROM jobs WHERE id = ?"
+    )
     row = conn.execute(sql, (job_id,)).fetchone()
     if row is None:
         return None
-    return {**dict(row), "params": json.loads(row["params"])}
+    return {**dict(row), "params": json.loads(row["params"] or "{}")}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Settings — SPECTER console{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Effective settings</h2>
+      <span class="note">From the environment, with defaults applied. Same values the command line uses.</span>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <tbody>
+          <tr><th>Data directory</th><td class="mono">{{ settings.data_dir }}</td></tr>
+          <tr><th>Case database</th><td class="mono">{{ settings.db_path }}</td></tr>
+          <tr><th>Chunk size</th><td class="num">{{ settings.chunk_size }}</td></tr>
+          <tr><th>Scan window</th><td class="num">{{ settings.scan_window }}</td></tr>
+          <tr><th>Safety cap</th><td class="num">{{ settings.safety_cap }}</td></tr>
+          <tr><th>Alignment</th><td class="num">{{ settings.alignment }}</td></tr>
+          <tr><th>Schema versions present</th><td class="mono">{{ summary.schema_versions }}</td></tr>
+          <tr><th>Tables</th><td class="mono">{{ summary.tables | length }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">
+      The schema is wider than the behaviour: tables for case membership, manifests and
+      triage findings exist because the frozen specification plans them. Unused tables are
+      kept rather than silently dropped from the spec, and they are listed here so a reader
+      can see the gap.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Specified, not implemented</h2>
+      <span class="note">Stated in the frozen specification and not in this build.</span>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <thead><tr><th>Component</th><th>Spec reference</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for name, reference, status in proposed %}
+            <tr><td>{{ name }}</td><td class="mono">{{ reference }}</td><td>{{ status }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

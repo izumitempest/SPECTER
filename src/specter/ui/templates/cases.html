@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Cases — SPECTER console{% endblock %}
+{% block heading %}Cases{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Open a case</h2>
+      <span class="note">A case groups images, their artifacts, and one audit chain.</span>
+    </div>
+    <form method="post" action="/cases">
+      <div class="field">
+        <label for="name">Case name</label>
+        <input id="name" name="name" required maxlength="128"
+               pattern="[A-Za-z0-9][A-Za-z0-9._-]*" autocomplete="off"
+               aria-describedby="name-hint" />
+        <span class="hint" id="name-hint">
+          Letters, digits, dot, underscore, dash. The same rule the command line applies.
+        </span>
+      </div>
+      <button class="button" type="submit">Create case</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head"><h2>Cases</h2><span class="note">{{ cases | length }} total</span></div>
+    {% if cases %}
+      <div class="table-wrap">
+        <table class="grid">
+          <caption>Case list, newest last. Artifact and audit counts are on the case page.</caption>
+          <thead>
+            <tr><th>ID</th><th>Name</th><th>Status</th><th>Created</th><th></th></tr>
+          </thead>
+          <tbody>
+            {% for case in cases %}
+              <tr>
+                <td class="num">{{ case.id }}</td>
+                <td>{{ case.name }}</td>
+                <td>{{ case.status }}</td>
+                <td class="mono">{{ case.created_at }}</td>
+                <td class="actions"><a href="/cases/{{ case.id }}">Open</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">No cases yet.</div>
+    {% endif %}
+  </section>
+{% endblock %}

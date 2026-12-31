@@ -53,6 +53,11 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
                 eocd_pos = buf.find(_EOCD, window_start, limit)
                 if eocd_pos == -1:
                     raise ValueError
+                if eocd_pos + 22 > limit:
+                    raise ValueError
+                cd_count = int.from_bytes(bytes(buf[eocd_pos + 10 : eocd_pos + 12]), "little")
+                if cd_count != seen_headers and seen_headers > 0:
+                    raise ValueError  # EOCD advertisement disagrees with the walk (§9.2)
                 eocd_len = 22 + int.from_bytes(bytes(buf[eocd_pos + 20 : eocd_pos + 22]), "little")
                 if eocd_pos + eocd_len > limit:
                     eocd_len = limit - eocd_pos

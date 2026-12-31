@@ -15,6 +15,7 @@ from __future__ import annotations
 import mmap
 import os
 import struct
+import sys
 from dataclasses import dataclass
 
 
@@ -63,16 +64,30 @@ def open_image(path: str | os.PathLike[str]) -> ReadOnlyImage:
     if struct.calcsize("P") * 8 < 64:
         raise ImageOpenError("SPECTER requires a 64-bit platform (spec §13)")
 
-    st = os.stat(path)
+    try:
+        st = os.stat(path)
+    except OSError as exc:
+        # Missing, unreadable, or a broken symlink: the caller gets one message.
+        raise ImageOpenError(f"Image cannot be stat-ed: {exc}") from exc
     if st.st_size == 0:
         raise ImageOpenError(f"Zero-length image refused: {path} (spec §17)")
 
-    fd = os.open(path, os.O_RDONLY)
     try:
-        if os.name == "posix":
-            mapping = mmap.mmap(fd, 0, prot=mmap.PROT_READ)
-        else:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError as exc:
+        raise ImageOpenError(f"Image cannot be opened read-only: {exc}") from exc
+    try:
+        if sys.platform == "win32":
+            # Windows stubs know only `access=`; POSIX stubs know only `prot=`.
+            # Platform-narrowed so mypy on either OS checks the right branch.
             mapping = mmap.mmap(fd, 0, access=mmap.ACCESS_READ)
+        else:
+            mapping = mmap.mmap(fd, 0, prot=mmap.PROT_READ)
+    except OSError as exc:
+        # A directory, a device that refuses a mapping, or a file that is not
+        # seekable all land here. Registration checks for these first, so
+        # reaching this point means the path changed under us.
+        raise ImageOpenError(f"Image cannot be mapped read-only: {exc}") from exc
     finally:
         os.close(fd)
 

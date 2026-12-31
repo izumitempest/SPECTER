@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Case Manifest — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/cases/{{ case_id }}">
+    <button class="button button--quiet" type="submit">Back to case</button>
+  </form>
+  <form class="inline" method="post" action="/cases/{{ case_id }}/manifest/verify">
+    <button class="button" type="submit">Verify Manifest</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Case Integrity Manifest</h2>
+      <span class="note">
+        The manifest is the out-of-band anchor for case integrity. It contains
+        per-image whole-image SHA-256 and Merkle roots, the audit chain head
+        hash and sequence number, and a UTC timestamp. Export it out of band
+        (print or save to separate media) to detect tampering later.
+      </span>
+    </div>
+
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Manifest Contents</h2>
+      </div>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead>
+            <tr><th>Field</th><th>Value</th></tr>
+          </thead>
+          <tbody>
+            <tr><th class="mono">Case ID</th><td class="mono">{{ manifest.case_id }}</td></tr>
+            <tr><th class="mono">Exported At</th><td class="mono">{{ manifest.exported_at }}</td></tr>
+            <tr><th class="mono">Tool Version</th><td class="mono">{{ manifest.tool_version }}</td></tr>
+            <tr><th class="mono">Audit Head</th><td class="mono">{{ manifest.audit_head }}</td></tr>
+            <tr><th class="mono">Audit Seq</th><td class="num">{{ manifest.audit_seq }}</td></tr>
+            <tr><th class="mono">Chain OK</th><td>
+              {% if manifest.chain_ok %}
+                <span class="chip chip--ok">ok</span>
+              {% else %}
+                <span class="chip chip--crit">broken</span>
+              {% endif %}
+            </td></tr>
+            <tr><th class="mono">Chain Entries</th><td class="num">{{ manifest.chain_entries }}</td></tr>
+            <tr><th class="mono">Manifest Hash</th><td class="mono">{{ manifest.manifest_hash }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="panel">
+        <div class="panel__head"><h2>Image Roots</h2></div>
+        <div class="table-wrap">
+          <table class="grid">
+            <thead>
+              <tr>
+                <th>Image ID</th><th>Path</th><th>Whole-Image SHA-256</th>
+                <th>Merkle Root</th><th>Chunk Size</th><th>Chunks Path</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for image in manifest.images %}
+                <tr>
+                  <td class="num">{{ image.image_id }}</td>
+                  <td class="mono">{{ image.path }}</td>
+                  <td class="mono">{{ image.whole_image_sha256 }}</td>
+                  <td class="mono">{{ image.merkle_root }}</td>
+                  <td class="num">{{ image.chunk_size }}</td>
+                  <td class="mono">{{ image.chunks_path }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if verify_result %}
+        <section class="panel">
+          <div class="panel__head"><h2>Verification Result</h2></div>
+          <div class="table-wrap">
+            <table class="grid">
+              <thead>
+                <tr><th>Check</th><th>Result</th></tr>
+              </thead>
+              <tbody>
+                <tr><th>Manifest Verified</th><td>
+                  {% if verify_result.ok %}
+                    <span class="chip chip--ok">ok</span>
+                  {% else %}
+                    <span class="chip chip--crit">failed</span>
+                  {% endif %}
+                </td></tr>
+                {% if not verify_result.ok %}
+                  {% for problem in verify_result.problems %}
+                    <tr><th>Problem</th><td class="mono">{{ problem }}</td></tr>
+                  {% endfor %}
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+    </section>
+{% endblock %}

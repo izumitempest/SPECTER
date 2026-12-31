@@ -27,9 +27,8 @@ def test_mapping_is_never_writable(tmp_path: Path) -> None:
     f = tmp_path / "image.dd"
     f.write_bytes(b"0123456789abcdef")
 
-    with open_image(f) as img:
-        with pytest.raises(TypeError):
-            img.data[0:1] = b"Z"  # a write must never succeed (§6)
+    with open_image(f) as img, pytest.raises(TypeError):
+        img.data[0:1] = b"Z"  # a write must never succeed (§6)
 
 
 def test_zero_length_image_refused(tmp_path: Path) -> None:

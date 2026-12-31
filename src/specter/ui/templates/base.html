@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}SPECTER console{% endblock %}</title>
+    <link rel="stylesheet" href="/static/specter.css" />
+  </head>
+  <body>
+    <div class="console">
+      <aside class="rail">
+        <div class="rail__mark">
+          SPECTER<span>offline forensic triage</span>
+        </div>
+        <nav class="rail__nav" aria-label="Console sections">
+          <a href="/" {% if active == "dashboard" %}aria-current="page"{% endif %}>Overview</a>
+          <a href="/cases" {% if active == "cases" %}aria-current="page"{% endif %}>Cases</a>
+          <a href="/artifacts" {% if active == "artifacts" %}aria-current="page"{% endif %}>Artifacts</a>
+          <a href="/search" {% if active == "search" %}aria-current="page"{% endif %}>Search</a>
+          <a href="/audit" {% if active == "audit" %}aria-current="page"{% endif %}>Audit log</a>
+          <a href="/settings" {% if active == "settings" %}aria-current="page"{% endif %}>Settings</a>
+        </nav>
+        <p class="rail__note">
+          Runs on this machine only. Bind address is set with
+          <code>--host</code>; the default is 127.0.0.1. There is no login: the
+          console is a single-analyst tool and it is not hardened for a shared
+          network.
+        </p>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <h1>{{ heading }}</h1>
+            <div class="topbar__crumbs">{{ crumbs }}</div>
+          </div>
+          <div class="button-row">{% block actions %}{% endblock %}</div>
+        </header>
+
+        <div class="content">
+          {% if notice %}<div class="notice" role="status">{{ notice }}</div>{% endif %}
+          {% if error %}<div class="notice chip--crit" role="alert">{{ error }}</div>{% endif %}
+          {% block content %}{% endblock %}
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

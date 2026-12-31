@@ -27,8 +27,9 @@ _SECT_LEN = 40
 def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
     """Attempt PE recovery from a candidate MZ at ``offset``.
 
-    Returns None on hard non-match; a low-confidence capped recovery when
-    structural walkability breaks down mid-way.
+    Returns None when the candidate fails validation — an MZ that does not
+    prove to be a PE is rejected in O(1) (§9.3.4/P-07), never carved as a
+    cap-sized low-confidence artifact.
     """
     size = len(buf)
     limit = min(offset + cap, size)
@@ -52,7 +53,10 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
         if sec_start + n_sections * _SECT_LEN > limit:
             raise ValueError
 
-        max_end = pe_abs + 4 + _COFF_LEN + opt_hdr + n_sections * _SECT_LEN
+        # Everything from here on is exe-relative: offsets are measured from
+        # the MZ at `offset`. Mixing exe-relative raw_ptr/raw_size with the
+        # image-absolute pe_abs was the masking hazard flagged in review.
+        max_end = e_lfanew + 4 + _COFF_LEN + opt_hdr + n_sections * _SECT_LEN
         for i in range(n_sections):
             sh = sec_start + i * _SECT_LEN
             # Section layout: raw-size at +16, raw-pointer at +20, LE.
@@ -63,12 +67,12 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
                 if offset + cand_end > limit:
                     raise ValueError
                 max_end = cand_end
-        if not (pe_abs - offset + 4 + _COFF_LEN <= max_end - offset <= limit - offset):
-            raise ValueError
-        return Recovery("exe", offset, max_end - offset, "high")
+        return Recovery("exe", offset, max_end, "high")
     except ValueError:
-        return Recovery("exe", offset, limit - offset, "low")
+        # Failed validation — MZ did not prove to be a PE. §9.3.4/P-07: the
+        # candidate is rejected in O(1); it is not a cap-sized artifact.
+        return None
     except Exception:
-        # Anything else (struct.error, IndexError) is equally a low-confidence
-        # outcome — the parser stays total (§9.3).
-        return Recovery("exe", offset, limit - offset, "low")
+        # Anything else (struct.error, IndexError) is equally a rejection —
+        # the parser stays total (§9.3) but never falls back to garbage.
+        return None

@@ -67,7 +67,7 @@ def arrow(x1, y1, x2, y2, dashed=False):
 
 parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
          f'viewBox="0 0 {W} {H}">']
-parts.append(f'''<defs>
+parts.append('''<defs>
 <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7"
  orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5a6472"/></marker>
 </defs>''')
@@ -79,8 +79,10 @@ parts.append(text(W / 2, 52, "Solid boxes: implemented    Dashed boxes: specifie
 # Presentation layer
 parts += band(40, 70, 1160, 150, "Presentation layer")
 parts += box(70, 100, 380, 100, "Command-line interface", "cli.py: init, image, hash, carve, list")
-parts += box(490, 100, 310, 100, "Web interface", "ui/, api/app.py  proposed", dashed=True)
-parts += box(840, 100, 320, 100, "Proof-verification endpoint", "api/  proposed (spec 7.2)", dashed=True)
+parts += box(490, 100, 310, 100, "Web interface",
+             "ui/, api/app.py  proposed", dashed=True)
+parts += box(840, 100, 320, 100, "Proof-verification endpoint",
+             "api/  proposed (spec 7.2)", dashed=True)
 
 # Application layer
 parts += band(40, 240, 1160, 150, "Application layer")
@@ -90,13 +92,15 @@ parts += box(610, 275, 550, 100, "Background worker pool",
 
 # Domain layer
 parts += band(40, 410, 1160, 260, "Domain layer")
-parts += box(70, 450, 350, 140, "Carving engine", "scanner.py, formats/, signatures.py")
+parts += box(70, 450, 350, 140, "Carving engine",
+             "scanner.py, formats/, signatures.py")
 parts += box(450, 450, 350, 140, "Integrity", "hashing.py, sidecar.py, chain.py")
 parts += box(830, 450, 330, 140, "Triage", "entropy.py  implemented")
 
 # Proposed components inside the domain layer
 parts += box(70, 596, 1110, 60,
-             "Proposed: triage/search.py, triage/known.py, integrity/merkle.py, integrity/manifest.py",
+             "Proposed: triage/search.py, triage/known.py, integrity/merkle.py, "
+             "integrity/manifest.py",
              dashed=True, title_size=16, title_wrap=64)
 
 # Data layer

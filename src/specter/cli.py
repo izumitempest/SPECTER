@@ -15,22 +15,28 @@ the same transaction (§8c co-commitment).
 from __future__ import annotations
 
 import argparse
-import hashlib
-import os
-import secrets  # temp blob names (§4.1.2)
 import sqlite3
 import sys
 from pathlib import Path
+from typing import cast
 
-from specter.audit import writer
-from specter.carve.mmap_accessor import ImageOpenError, open_image
-from specter.carve.scanner import scan
-from specter.carve.signatures import SIGNATURE_TABLE_VERSION
+from specter.carve.runner import CarveError, carve_image
+from specter.carve.types import Recovery
 from specter.config import KEYFILE_NAME, Settings, load_settings
 from specter.db import connect
-from specter.integrity.hashing import hash_image
-from specter.integrity.sidecar import write_sidecar
+from specter.evidence import (
+    EvidenceError,
+    import_loose_file,
+    persist_triage_findings,
+    register_image,
+)
+from specter.evidence import (
+    hash_image as hash_image_op,
+)
+from specter.fs.fat import FatError
+from specter.fs.match import match_image, summary
 from specter.security import write_jwt_keyfile
+from specter.triage.search import search_artifact
 
 #: Local single-analyst identity used by the CLI (M0; auth hardens in M4).
 CLI_USER = "analyst"
@@ -91,29 +97,8 @@ def _image_row(conn: sqlite3.Connection, case_id: int, image: str) -> sqlite3.Ro
         ).fetchone()
     if row is None:
         raise SystemExit(f"image not found in case {case_id}: {image!r}")
-    return row
-
-
-def _analyst_id(conn: sqlite3.Connection) -> int:
-    row = conn.execute("SELECT id FROM users WHERE username = ?", (CLI_USER,)).fetchone()
-    return int(row["id"])
-
-
-def _image_row(conn: sqlite3.Connection, case_id: int, image: str) -> sqlite3.Row:
-    try:
-        image_id = int(image)
-        row = conn.execute(
-            "SELECT id, path, size FROM images WHERE case_id = ? AND id = ?",
-            (case_id, image_id),
-        ).fetchone()
-    except ValueError:
-        row = conn.execute(
-            "SELECT id, path, size FROM images WHERE case_id = ? AND path = ?",
-            (case_id, image),
-        ).fetchone()
-    if row is None:
-        raise SystemExit(f"image not found in case {case_id}: {image!r}")
-    return row
+    assert row is not None
+    return cast(sqlite3.Row, row)
 
 
 def _analyst_id(conn: sqlite3.Connection) -> int:
@@ -145,166 +130,186 @@ def cmd_init(args: argparse.Namespace) -> int:
 def cmd_image_add(args: argparse.Namespace) -> int:
     settings = _settings()
     conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
     case_id = _case_id(conn, args.case)
-
-    src = Path(args.path).resolve()
-    if not src.exists():
-        raise SystemExit(f"image not found: {src}")
-    target_path = str(src)
-    verified_copy: str | None = None
-    if args.copy:
-        dest_dir = _data_dir(settings) / "cases" / str(case_id) / "verified"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / src.name
-        dest.write_bytes(src.read_bytes())
-        if src.stat().st_size != dest.stat().st_size:
-            raise SystemExit("verified copy failed: sizes differ")
-        verified_copy = str(dest)
-
-    st = src.stat()
-    conn.execute("BEGIN IMMEDIATE")
     try:
-        insert = "INSERT INTO images (case_id, path, size, registered_at, stat_size, stat_mtime, stat_inode, verified_copy_path) VALUES (?, ?, ?, datetime('now'), ?, ?, ?, ?)"  # noqa: E501
-        cur = conn.execute(insert, (case_id, target_path, st.st_size, st.st_size, st.st_mtime_ns, st.st_ino, verified_copy))
-        image_id = int(cur.lastrowid)
-        writer.append(
-            conn,
-            case_id=case_id,
-            actor=CLI_USER,
-            actor_role=CLI_ROLE,
-            action="image_registered",
-            target={"image": image_id},
-            data={"path": target_path, "size": st.st_size, "copy": bool(args.copy)},
+        image_id = register_image(
+            conn, settings=settings, case_id=case_id, source=args.path, copy=args.copy
         )
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    print(f"registered image {image_id} in case {args.case!r} ({st.st_size} bytes)")
+    except EvidenceError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(f"registered image {image_id} in case {args.case!r}")
     return 0
 
 
 def cmd_hash(args: argparse.Namespace) -> int:
     settings = _settings()
     conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
     case_id = _case_id(conn, args.case)
     img = _image_row(conn, case_id, args.image)
-    image_id, path, size = int(img["id"]), img["path"], int(img["size"])
-
     try:
-        image = open_image(path)
-    except ImageOpenError as exc:
+        outcome = hash_image_op(conn, settings=settings, case_id=case_id, image_row=img)
+    except EvidenceError as exc:
         raise SystemExit(str(exc)) from exc
-    with image:
-        acquisition = hash_image(image.data, settings.chunk_size)
-
-    sidecar = _sidecar_path(settings, case_id, image_id)
-    sidecar.parent.mkdir(parents=True, exist_ok=True)
-
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        write_sidecar(sidecar, list(acquisition.chunk_hashes))
-        conn.execute(
-            "UPDATE images SET whole_image_sha256 = ?, chunks_path = ?, chunk_size = ? WHERE id = ?",
-            (acquisition.hex_digest(), str(sidecar), acquisition.chunk_size, image_id),
-        )
-        writer.append(
-            conn,
-            case_id=case_id,
-            actor=CLI_USER,
-            actor_role=CLI_ROLE,
-            action="hash_computed",
-            target={"image": image_id},
-            config_snapshot={"chunk_size": acquisition.chunk_size},
-            data={"size": size, "chunks": acquisition.chunk_count()},
-        )
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    print(f"hashed image {image_id}: sha256={acquisition.hex_digest()} "
-          f"({acquisition.chunk_count()} chunk(s) @ {acquisition.chunk_size} B)")
+    print(f"hashed image {outcome['image_id']}: sha256={outcome['whole_image_sha256']} "
+          f"({outcome['chunk_count']} chunk(s) @ {outcome['chunk_size']} B)")
     return 0
 
 
 def cmd_carve(args: argparse.Namespace) -> int:
     settings = _settings()
     conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
     case_id = _case_id(conn, args.case)
     img = _image_row(conn, case_id, args.image)
-    image_id, path = int(img["id"]), img["path"]
 
     try:
-        image = open_image(path)
-    except ImageOpenError as exc:
+        outcome = carve_image(conn, settings=settings, case_id=case_id, image_row=img)
+    except CarveError as exc:
         raise SystemExit(str(exc)) from exc
 
-    blobs_dir = _blobs_dir(settings, case_id)
-    blobs_dir.mkdir(parents=True, exist_ok=True)
-
-    with image:
-        result = scan(
-            bytes(image.data),
-            window=settings.scan_window,
-            safety_cap=settings.safety_cap,
-            alignment=settings.alignment,
-        )
-        payloads = [(r, bytes(image.data[r.offset:r.end])) for r in result.recoveries]
-
-    # Blob write protocol (§4.1.2): write temps, commit rows, then rename.
-    pending: list[tuple[Path, Path]] = []
-    staged: list[tuple[object, str, int]] = []
-    try:
-        for recovery, content in payloads:
-            sha = hashlib.sha256(content).hexdigest()
-            tmp = blobs_dir / f"carve_{secrets.token_hex(8)}.tmp"
-            tmp.write_bytes(content)
-            pending.append((tmp, blobs_dir / sha))
-            staged.append((recovery, sha, len(content)))
-    except OSError as exc:
-        for tmp, _ in pending:
-            tmp.unlink(missing_ok=True)
-        raise SystemExit(f"disk full while staging blobs — job would pause_disk (§4.1.3): {exc}") from exc  # noqa: E501
-
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        for recovery, sha, size_n in staged:
-            final = blobs_dir / sha
-            conn.execute("INSERT INTO blobs (sha256, storage_path, size, refcount, status) VALUES (?, ?, ?, 1, 'active') ON CONFLICT (sha256) DO UPDATE SET refcount = refcount + 1", (sha, str(final), size_n))  # noqa: E501
-            conn.execute("INSERT INTO artifacts (image_id, type, offset, length, confidence, content_sha256, carved_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))", (image_id, recovery.type, recovery.offset, recovery.length, recovery.confidence, sha))  # noqa: E501
-            writer.append(
-                conn,
-                case_id=case_id,
-                actor=CLI_USER,
-                actor_role=CLI_ROLE,
-                action="artifact_recovered",
-                target={"image": image_id},
-                config_snapshot={"sig_table": SIGNATURE_TABLE_VERSION},
-                data={"type": recovery.type, "offset": recovery.offset,
-                      "length": recovery.length, "confidence": recovery.confidence},
-            )
-        writer.append(
-            conn,
-            case_id=case_id,
-            actor=CLI_USER,
-            actor_role=CLI_ROLE,
-            action="job_finished",
-            target={"image": image_id},
-            config_snapshot={"sig_table": SIGNATURE_TABLE_VERSION},
-            data={"recovered": len(result.recoveries)},
-        )
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        for tmp, _ in pending:
-            tmp.unlink(missing_ok=True)
-        raise
-    for tmp, final in pending:  # post-commit rename to content-addressed (E-04)
-        os.replace(tmp, final)
-
-    print(f"carved image {image_id}: {len(result.recoveries)} artifact(s)")
-    for r in result.recoveries:
+    print(f"carved image {img['id']}: {len(outcome.recoveries)} artifact(s)")
+    for r in outcome.recoveries:
         print(f"  {r.type:4s} @{r.offset:>10} +{r.length:>8} B ({r.confidence})")
+    return 0
+
+
+def cmd_fat_names(args: argparse.Namespace) -> int:
+    """Match carved artifacts to FAT directory entries (erratum 002)."""
+    settings = _settings()
+    conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
+    case_id = _case_id(conn, args.case)
+    img = _image_row(conn, case_id, args.image)
+
+    # Get artifacts for this image
+    rows = conn.execute(
+        "SELECT id, type, offset, length, confidence FROM artifacts"
+        " WHERE image_id = ? ORDER BY offset",
+        (img["id"],),
+    ).fetchall()
+    if not rows:
+        print(f"No artifacts found for image {img['id']} in case {args.case!r}")
+        conn.close()
+        return 0
+
+    recoveries = [
+        Recovery(type=r["type"], offset=int(r["offset"]), length=int(r["length"]),
+                 confidence=r["confidence"])
+        for r in rows
+    ]
+
+    try:
+        matches = match_image(img["path"], recoveries)
+    except FatError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    stats = summary(matches)
+    print(f"FAT name matching for image {img['id']} ({img['path']}) in case {args.case!r}:")
+    print(f"  {stats['matched']}/{stats['total']} artifacts matched to directory entries")
+    if stats['deleted_only']:
+        print(f"  {stats['deleted_only']} matched to deleted entries only")
+    if stats['live_only']:
+        print(f"  {stats['live_only']} matched to live entries only")
+    if stats['mixed']:
+        print(f"  {stats['mixed']} matched to both live and deleted entries")
+    if stats['unmatched']:
+        print(f"  {stats['unmatched']} artifacts have no matching directory entry")
+
+    for m in matches:
+        entry = m.best_entry
+        if entry is None:
+            print(f"  {m.type:4s} @{m.offset:>10} +{m.recovery.length:>8} B  (no FAT entry)")
+        else:
+            state = "deleted" if entry.deleted else "live"
+            print(f"  {m.type:4s} @{m.offset:>10} +{m.recovery.length:>8} B  "
+                  f"{entry.name} ({state}, cluster {entry.first_cluster})")
+
+    conn.close()
+    return 0
+
+
+def cmd_loose_file_import(args: argparse.Namespace) -> int:
+    """Import a loose file into a case (§10.2)."""
+    settings = _settings()
+    conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
+    case_id = _case_id(conn, args.case)
+
+    try:
+        loose_file_id = import_loose_file(
+            conn, settings=settings, case_id=case_id, source=args.path, actor=CLI_USER
+        )
+    except EvidenceError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    # Fetch the inserted row to report details
+    row = conn.execute(
+        "SELECT id, filename, signature, mismatch_flag FROM loose_files WHERE id = ?",
+        (loose_file_id,),
+    ).fetchone()
+    conn.close()
+
+    mismatch_str = " (MISMATCH)" if row["mismatch_flag"] else ""
+    print(f"imported loose file {loose_file_id}: {row['filename']!r}"
+          f" signature={row['signature']}{mismatch_str}")
+    return 0
+
+
+def cmd_triage_search(args: argparse.Namespace) -> int:
+    """Run keyword/regex search over an image's artifacts and persist findings (§10.3)."""
+    settings = _settings()
+    conn = connect(str(_db_path(settings)))
+    conn.row_factory = sqlite3.Row
+    case_id = _case_id(conn, args.case)
+    img = _image_row(conn, case_id, args.image)
+
+    literals = args.literal or []
+    patterns = args.regex or []
+
+    if not literals and not patterns:
+        raise SystemExit("at least one --literal or --regex is required")
+
+    # Get all artifacts for this image
+    rows = conn.execute(
+        "SELECT a.id, a.type, a.offset, a.length FROM artifacts a"
+        " WHERE a.image_id = ? ORDER BY a.id",
+        (img["id"],),
+    ).fetchall()
+
+    total_findings = 0
+    for row in rows:
+        artifact_id = row["id"]
+        # Read the artifact's bytes from its blob
+        blob_row = conn.execute(
+            "SELECT b.storage_path FROM blobs b WHERE b.sha256 ="
+            " (SELECT content_sha256 FROM artifacts WHERE id = ?)",
+            (artifact_id,),
+        ).fetchone()
+        if blob_row is None:
+            continue
+
+        from pathlib import Path
+        data = Path(blob_row["storage_path"]).read_bytes()
+
+        findings = search_artifact(
+            data,
+            literals=[term.encode() for term in literals] if literals else None,
+            patterns=patterns,
+            base_offset=0,
+        )
+
+        if findings:
+            persist_triage_findings(
+                conn, case_id=case_id, artifact_id=artifact_id,
+                findings=findings, actor=CLI_USER,
+            )
+            total_findings += len(findings)
+
+    conn.close()
+
+    print(f"triaged image {img['id']}: {total_findings} finding(s) across {len(rows)} artifact(s)")
     return 0
 
 
@@ -313,7 +318,8 @@ def cmd_list(args: argparse.Namespace) -> int:
     conn = connect(str(_db_path(settings)))
     conn.row_factory = sqlite3.Row
     if args.what == "cases":
-        for r in conn.execute("SELECT id, name, status, created_at FROM cases ORDER BY id").fetchall():
+        rows = conn.execute("SELECT id, name, status, created_at FROM cases ORDER BY id").fetchall()
+        for r in rows:
             print(f"{r['id']:>4}  {r['name']:24s}  [{r['status']}]")
     elif args.what == "images":
         for r in conn.execute("SELECT id, case_id, path, size, whole_image_sha256 FROM images ORDER BY id").fetchall():  # noqa: E501
@@ -330,6 +336,28 @@ def cmd_list(args: argparse.Namespace) -> int:
             )
         if not rows:
             print("(no artifacts)")
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the local web console (spec §11).
+
+    Binds to 127.0.0.1 by default. The console has no login, so a wider bind is
+    a change in threat model and not a convenience flag.
+    """
+    try:
+        import uvicorn
+
+        from specter.ui import build_console_app
+    except ImportError as exc:  # pragma: no cover - depends on the install
+        raise SystemExit(
+            "the console needs the web extras: install specter[ui] "
+            "(fastapi, jinja2, uvicorn, python-multipart)"
+        ) from exc
+    settings = _settings()
+    app = build_console_app(settings)
+    print(f"specter console on http://{args.host}:{args.port} (data dir {settings.data_dir})")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
 
@@ -358,6 +386,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_carve.add_argument("case")
     p_carve.add_argument("image", help="image id or path")
     p_carve.set_defaults(fn=cmd_carve)
+
+    p_fat = sub.add_parser("fat", help="FAT filesystem operations (erratum 002)")
+    p_fat_sub = p_fat.add_subparsers(dest="fat_cmd", required=True)
+    p_fat_names = p_fat_sub.add_parser("names", help="match artifacts to FAT directory entries")
+    p_fat_names.add_argument("case")
+    p_fat_names.add_argument("image", help="image id or path")
+    p_fat_names.set_defaults(fn=cmd_fat_names)
+
+    p_lf = sub.add_parser("loose-file", help="import a loose file into a case (§10.2)")
+    p_lf.add_argument("case")
+    p_lf.add_argument("path", help="path to the loose file")
+    p_lf.set_defaults(fn=cmd_loose_file_import)
+
+    p_ts = sub.add_parser("triage-search", help="search artifacts and persist findings (§10.3)")
+    p_ts.add_argument("case")
+    p_ts.add_argument("image", help="image id or path")
+    p_ts.add_argument("--literal", action="append", help="literal term to search (repeatable)")
+    p_ts.add_argument("--regex", action="append", help="regex pattern to search (repeatable)")
+    p_ts.set_defaults(fn=cmd_triage_search)
+
+    p_serve = sub.add_parser("serve", help="run the local web console (spec §11)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="bind address; keep it local")
+    p_serve.add_argument("--port", type=int, default=8765, help="bind port")
+    p_serve.set_defaults(fn=cmd_serve)
 
     p_list = sub.add_parser("list", help="list cases | images | artifacts")
     p_list.add_argument("what", choices=("cases", "images", "artifacts"))

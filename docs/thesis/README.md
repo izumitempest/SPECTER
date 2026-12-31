@@ -10,10 +10,10 @@ the write-up of the project only.
 | --- | --- | --- | --- |
 | Chapter 1: Introduction | `chapter-1-introduction.md` | `chapter-1-introduction.docx` | Complete, 7 pages A4 |
 | Chapter 2: Literature Review | `chapter-2-literature-review.md` | `chapter-2-literature-review.docx` | Complete, 16 pages A4, Table 2.1 in landscape |
-| Chapter 3: System Analysis and Design | `chapter-3-system-analysis-design.md` | `chapter-3-system-analysis-design.docx` | Complete, 15 pages A4, four figures, three tables |
+| Chapter 3: System Analysis and Design | `chapter-3-system-analysis-design.md` | `chapter-3-system-analysis-design.docx` | Complete, 16 pages A4, four figures, three tables |
 | Chapter 4 onwards | not started | not built | Results and discussion chapters follow Chapter 3 |
 
-`SPECTER-thesis-chapters-1-3.docx` is the three chapters in one file, 38 pages A4.
+`SPECTER-thesis-chapters-1-3.docx` is the three chapters in one file, 39 pages A4.
 Chapter One starts on page 1, Chapter Two on page 8, Chapter Three on page 24, and
 Table 2.1 sits in a landscape section on pages 19 to 20.
 

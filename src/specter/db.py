@@ -154,7 +154,18 @@ CREATE TABLE IF NOT EXISTS triage_findings (
     length INTEGER NOT NULL,
     detail TEXT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_one_active_per_image
+    ON jobs (case_id, json_extract(params, '$.image_id'))
+    WHERE status IN ('queued', 'running');
+
+CREATE INDEX IF NOT EXISTS jobs_case_status ON jobs (case_id, status);
+CREATE INDEX IF NOT EXISTS artifacts_image_id ON artifacts (image_id);
 """
+
+
+class DbSchemaError(RuntimeError):
+    """The database schema_version does not match this build of SPECTER."""
 
 
 def connect(db_path: str) -> sqlite3.Connection:
@@ -169,4 +180,27 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn.execute(
         "INSERT OR IGNORE INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,)
     )
+    row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
+    version = row["v"] if row else None
+    if version != SCHEMA_VERSION:
+        conn.close()
+        raise DbSchemaError(
+            f"database schema_version is {version}, this build expects {SCHEMA_VERSION} "
+            "— no migration path exists yet; refusing to guess"
+        )
     return conn
+
+
+def reap_interrupted_jobs(conn: sqlite3.Connection) -> int:
+    """Mark jobs stuck in ``queued``/``running`` as ``failed``.
+
+    A killed process never got to transition them; spec §4 requires they
+    surface as failed, not linger forever. Call once at startup. Deterministic
+    carving makes re-running them idempotent.
+    """
+    cur = conn.execute(
+        "UPDATE jobs SET status = 'failed', error = 'interrupted by restart',"
+        " finished_at = datetime('now')"
+        " WHERE status IN ('queued', 'running')"
+    )
+    return int(cur.rowcount)

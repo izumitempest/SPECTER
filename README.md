@@ -9,9 +9,13 @@ readable enough that students can read it, modify it, and make real changes.
 > and never treat its outputs as evidence. Only synthetic and public corpora
 > are used (§19 of the spec).
 
-**Status:** specification frozen at `spec-v3.3`; implementation in progress
-(M0 — baseline + vertical slice). See `docs/TASKS.md` for the task list and
-`docs/changelog/` for a chronological record of every change.
+**Status:** specification frozen at `spec-v3.3`; implementation in progress.
+The command line is a working vertical slice (`init` → `image` → `hash` →
+`carve` → `list`) and a local web console exists (`specter serve`), both
+operating on the same code. Components listed in the specification but not yet
+built are named on the console's settings page rather than left as silent
+stubs. See `docs/TASKS.md` for the task list and `docs/changelog/` for a
+chronological record of every change.
 
 ## Documents
 
@@ -33,8 +37,30 @@ specter --help          # or: python -m specter --help
 pytest                  # default test set (excludes slow/bench)
 ```
 
-Configuration lives in `.env` (see `.env.example`). The CLI is the M0
-vertical slice: `init` → `image add` → `hash` → `carve` → `list`.
+Configuration lives in `.env` (see `.env.example`). The CLI is the baseline
+vertical slice: `init` → `image` → `hash` → `carve` → `list`.
+
+### Web console
+
+```bash
+pip install -e ".[ui]"     # fastapi, jinja2, uvicorn, python-multipart
+specter serve              # binds 127.0.0.1:8765 by default
+```
+
+The console renders the same data the command line writes: cases, images with
+their digests and artifact counts, the recovered-artifact table, a hex view of
+recovered bytes, and the audit chain with a verify action. It is server-rendered
+Jinja2 with one hand-written stylesheet, no JavaScript, and no network access at
+run time. Design decisions are in `docs/design/ui-design-plan.md`.
+
+Boundaries, stated on the pages themselves:
+
+- **No login, no roles.** The console is a single-analyst offline tool; the bind
+  address is the boundary, so `--host` defaults to `127.0.0.1`.
+- **No background jobs.** Carving runs inside the request that starts it.
+- **Recovered bytes are never opened as their own type.** The artifact page
+  serves hex and text only, because a recovered file is attacker-controlled
+  bytes (spec §11).
 
 ## Repository layout
 

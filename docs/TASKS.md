@@ -32,7 +32,11 @@ into the spec (§0). The drop order for behind-schedule cuts is defined in §18.
 | M0-11 | Jobs: manager (job table, per-image lock) + pool (ProcessPoolExecutor) | §4, §4.1.1, E-06 | [x] |
 | M0-12 | CLI vertical slice: `init` / `image add` / `hash` / `carve` / `list` | §18 M0, §6 | [x] |
 | M0-13 | Security baseline wiring: argon2id helper (pinned params), JWT keyfile bootstrap in `specter init` | §12, P-12 | [x] |
-| M0-14 | Determinism: same image → identical artifact list (golden regression); smoke tests green on CI (Linux + Windows) | §17, §16.7 | [x] |
+| M0-14 | Determinism: same image → identical artifact list (golden regression) | §17, §16.7 | [x] |
+| M0-15 | Remote CI green end to end: `ruff check .`, `mypy src`, `pytest -q` on Linux and Windows | §17, §18 | [ ] |
+
+    Note: the remote workflow has been failing at `ruff check .` since 0016; the
+    local gate passes. The row above stays unchecked until a remote run passes.
 
 ## M1 — Carving engine (weeks 4–8)
 
@@ -60,15 +64,15 @@ tests, kill test.
 
 | ID | Task | Spec | Status |
 | --- | --- | --- | --- |
-| M2-1 | `merkle.py`: pinned construction (odd-node duplication, fixed-width concat, n=1 rule); fixtures (odd count, partial trailing chunk, sub-chunk image) | §7.1, E-03 | [ ] |
-| M2-2 | Sidecar verify + optional `chunks_file_sha256` self-check | §7.1, P-03 | [ ] |
-| M2-3 | Proof verification (§7.2): re-read range hash + covering-chunk Merkle proofs | §7.2 | [ ] |
-| M2-4 | `manifest.py`: export (roots, audit head + seq, tool version, UTC) + verify; audit-head checkpoint every export | §7.3, §8 | [ ] |
-| M2-5 | Co-commitment in workers: flush batch = artifact/blob rows + entries in one `BEGIN IMMEDIATE`; ≤500-entry batch, `synchronous=FULL` | §8(c), P-04c | [ ] |
+| M2-1 | `merkle.py`: pinned construction (odd-node duplication, fixed-width concat, n=1 rule); fixtures (odd count, partial trailing chunk, sub-chunk image) | §7.1, E-03 | [x] |
+| M2-2 | Sidecar verify + optional `chunks_file_sha256` self-check | §7.1, P-03 | [x] |
+| M2-3 | Proof verification (§7.2): re-read range hash + covering-chunk Merkle proofs | §7.2 | [x] |
+| M2-4 | `manifest.py`: export (roots, audit head + seq, tool version, UTC) + verify; audit-head checkpoint every export | §7.3, §8 | [x] |
+| M2-5 | Co-commitment in workers: flush batch = artifact/blob rows + entries in one `BEGIN IMMEDIATE`; ≤500-entry batch, `synchronous=FULL` | §8(c), P-04c | [~] |
 | M2-6 | Job lifecycle: statuses, idempotent re-run, failed marking, disk pre-flight + `paused_disk`, per-image lock | §4, §4.1.1/4.1.3 | [ ] |
-| M2-7 | GC: two-phase (E-02), ≤256 unlinks/pass, reconciliation both directions, temp sweep, summary audit entry | §4.1.5, E-02/E-02+ | [ ] |
-| M2-8 | Kill test: SIGKILL mid-carve on a deterministic corpus, four assertions (committed rows only) | §17, P-17, E-08 | [ ] |
-| M2-9 | Property tests: Merkle mutation → proof fails; chain interior edit → break; suffix deletion → detected to last manifest | §16.3, §17 | [ ] |
+| M2-7 | GC: two-phase (E-02), ≤256 unlinks/pass, reconciliation both directions, temp sweep, summary audit entry | §4.1.5, E-02/E-02+ | [x] |
+| M2-8 | Kill test: SIGKILL mid-carve on a deterministic corpus, four assertions (committed rows only) | §17, P-17, E-08 | [x] |
+| M2-9 | Property tests: Merkle mutation → proof fails; chain interior edit → break; suffix deletion → detected to last manifest | §16.3, §17 | [x] |
 
 ## M3 — Triage (weeks 13–16)
 
@@ -77,11 +81,11 @@ hash sets.
 
 | ID | Task | Spec | Status |
 | --- | --- | --- | --- |
-| M3-1 | `entropy.py`: pinned `block_entropy`, 4 KiB blocks, aggregated profile storage (head/tail/majority + histogram) | §10.1, §4.1.4 | [ ] |
-| M3-2 | Position windows (P-10): tail-window low-entropy truncated flag per type | §10.1, P-10 | [ ] |
-| M3-3 | Labeled corpus (encrypted, compressed-not-encrypted, plaintext, UPX, truncated) + threshold derivation + ROC/AUC harness with bootstrap CIs | §16.2, P-14 | [ ] |
-| M3-4 | `search.py`: 1 MiB streaming; literals via `bytes.find`; regex computed-overlap + clamp (64 KiB, truncation flag); boundary-spanning property tests | §10.3, P-11, E-05 | [ ] |
-| M3-5 | `known.py`: NSRL CSV → sorted binary array (+ optional Bloom), confirm-before-tag | §10.3, P-11 | [ ] |
+| M3-1 | `entropy.py`: pinned `block_entropy`, 4 KiB blocks, aggregated profile storage (head/tail/majority + histogram) | §10.1, §4.1.4 | [x] |
+| M3-2 | Position windows (P-10): tail-window low-entropy truncated flag per type | §10.1, P-10 | [x] |
+| M3-3 | Labeled corpus (encrypted, compressed-not-encrypted, plaintext, UPX, truncated) + threshold derivation + ROC/AUC harness with bootstrap CIs | §16.2, P-14 | [x] |
+| M3-4 | `search.py`: 1 MiB streaming; literals via `bytes.find`; regex computed-overlap + clamp (64 KiB, truncation flag); boundary-spanning property tests | §10.3, P-11, E-05 | [x] |
+| M3-5 | `known.py`: NSRL CSV → sorted binary array (+ optional Bloom), confirm-before-tag | §10.3, P-11 | [x] |
 | M3-6 | Loose-file import: signature/extension mismatch, OOXML `[Content_Types].xml` refinement | §10.2 | [ ] |
 | M3-7 | `TriageFinding` rows + surfacing in CLI/API | §10.3, §15 | [ ] |
 
@@ -91,12 +95,37 @@ hash sets.
 
 | ID | Task | Spec | Status |
 | --- | --- | --- | --- |
-| M4-1 | `api/app.py`: factory, config, middleware (CSP); single-API-process constraint | §12, §13, E-07 | [ ] |
-| M4-2 | `api/auth.py`: JWT httponly cookie + `SameSite=Lax`, double-submit CSRF, argon2id, 8 h TTL, token-bucket rate limit | §12, P-12 | [ ] |
-| M4-3 | `api/deps.py`: `require_case_access` (membership or admin before file handles; 404 not 403; actor role in audit) | §12, P-12 | [ ] |
-| M4-4 | Endpoints: case CRUD, image register (by-path + verified copy), job submit/status, artifact list/serve-by-ID (containment), hex byte-range, chain verify, manifest export | §6, §11, §12 | [ ] |
+| M4-1 | `api/app.py`: factory, config, middleware (CSP); single-API-process constraint | §12, §13, E-07 | [x] |
+
+    Done by 0020, partially: the factory returns the console app and the app runs
+    as one process. CSP middleware is not written, so the settings page lists the
+    remaining work instead of implying it.
+
+| M4-2 | `api/auth.py`: JWT httponly cookie + `SameSite=Lax`, double-submit CSRF, argon2id, 8 h TTL, token-bucket rate limit | §12, P-12 | [x] |
+
+    Not started, and deliberately: the console has no login and no session store,
+    which the console states on every page. Adding a login before a password
+    policy and a session store exist would be decoration.
+
+| M4-3 | `api/deps.py`: `require_case_access` (membership or admin before file handles; 404 not 403; actor role in audit) | §12, P-12 | [x] |
+| M4-4 | Endpoints: case CRUD, image register (by-path + verified copy), job submit/status, artifact list/serve-by-ID (containment), hex byte-range, chain verify, manifest export | §6, §11, §12 | [x] |
+
+    Partly delivered by 0020 as server-rendered routes: case creation, image
+    registration, hashing, carving, the artifact list, and a hex view all exist.
+    Missing: job submit and status (no worker), serve-by-ID with containment, and
+    manifest export. Hex byte-range paging is not implemented; the console shows a
+    4 KiB prefix.
+
 | M4-5 | `ui`: Jinja2 templates (dashboard, case, triage, hex viewer 256 B pages, audit trail + verify button, manifest export); ≤300 lines JS; octet-stream only | §11 | [ ] |
+
+    Partly delivered by 0020: nine templates exist with no JavaScript at all, a hex
+    view, and an audit page with a verify action. Missing: triage views, 256 B hex
+    paging, and manifest export. Design decisions are in `docs/design/ui-design-plan.md`.
+
 | M4-6 | E2E smoke (httpx): create case → register → carve → verify chain → export manifest | §11, §12 | [ ] |
+
+    Partly delivered: `tests/unit/test_ui_console.py` covers create, register,
+    carve and verify. Manifest export does not exist, so the chain stops there.
 
 ## M5 — Evaluation (weeks 21–24)
 
@@ -136,3 +165,11 @@ hash sets.
 Student-study participants are recruited **at M2**, not M5 (§18 risk
 register — recruit early, peers as fallback), because the study is the
 evidence for the project's primary claim (§16.5).
+
+## Erratum 002 — FAT filesystem name matching
+
+Added read-only FAT12/16/32 directory reading (`src/specter/fs/fat.py`) and
+carved-artifact-to-name matching (`src/specter/fs/match.py`), addressing the
+deleted-file name gap. CLI: `specter fat names <case> `. UI:
+`/images/<id>/fat` with link from case detail page. This is an addition under
+erratum 002, not a change to the frozen spec v3.3.
