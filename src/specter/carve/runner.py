@@ -12,7 +12,9 @@ Pipeline, in order (spec §4.1.2, §9):
 2. Scan it with the configured window, safety cap, and alignment.
 3. Stage each recovery into a temporary file and compute its SHA-256.
 4. In one ``BEGIN IMMEDIATE`` transaction: the blob row, the artifact row, and one
-   audit entry per artifact, then the ``job_finished`` entry.
+   audit entry per artifact. Job lifecycle entries (``job_started`` /
+   ``job_finished`` / ``job_failed`` / ``job_paused_disk``) belong to the job
+   worker (``specter.jobs.worker``), not to this function.
 5. ``COMMIT``, then rename each staged file to its content address.
 
 A crash before the commit leaves orphan temporary files and no artifact rows. A
@@ -33,6 +35,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +65,18 @@ class CarveOutcome:
 
 class CarveError(RuntimeError):
     """Raised when the image cannot be opened or the disk fills while staging."""
+
+
+class CarveDiskPaused(CarveError):
+    """Free space dropped below the staging floor mid-carve (§4.1.3).
+
+    Artifacts staged before the pause are discarded with the pending temps;
+    the caller (jobs.worker) marks the job ``paused_disk``, not failed.
+    """
+
+
+#: Minimum free bytes required before each artifact is staged (§4.1.3 re-check).
+DISK_FLOOR_BYTES = 64 * 1024 * 1024
 
 
 def blobs_dir(settings: Settings, case_id: int) -> Path:
@@ -106,6 +121,13 @@ def carve_image(
     bytes_written = 0
     try:
         for recovery, content in payloads:
+            if shutil.disk_usage(blobs_dir_path).free < DISK_FLOOR_BYTES:
+                for tmp, _ in pending:
+                    tmp.unlink(missing_ok=True)
+                raise CarveDiskPaused(
+                    f"free space below {DISK_FLOOR_BYTES} B while staging artifact "
+                    f"{len(staged) + 1} — job paused, re-run to resume"
+                )
             sha = hashlib.sha256(content).hexdigest()
             tmp = blobs_dir_path / f"carve_{secrets.token_hex(8)}.tmp"
             tmp.write_bytes(content)
@@ -148,17 +170,6 @@ def carve_image(
                       "length": recovery.length, "confidence": recovery.confidence},
             )
             audit_entries += 1
-        writer.append(
-            conn,
-            case_id=case_id,
-            actor=actor,
-            actor_role=actor_role,
-            action="job_finished",
-            target={"image": image_id},
-            config_snapshot={"sig_table": SIGNATURE_TABLE_VERSION},
-            data={"recovered": len(result.recoveries)},
-        )
-        audit_entries += 1
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

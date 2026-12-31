@@ -2,6 +2,8 @@
 
 - ``manager`` — persists jobs in the database (not in-memory futures), so a
   killed process leaves the job marked failed and re-running is idempotent.
+- ``worker``  — executes queued jobs synchronously: pre-flight, lane claim,
+  lifecycle transitions, per-case drain (§4, §4.1.3).
 - ``pool``   — the ProcessPoolExecutor wrapper.
 
 Parallelism split, pinned by E-06: the carve **scan loop is sequential in one

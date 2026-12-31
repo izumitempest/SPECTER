@@ -52,6 +52,15 @@ def test_per_image_lock_blocks_strict_resubmit(tmp_path: Path) -> None:
     conn.close()
 
 
+def test_submit_queue_returns_existing_active_job(tmp_path: Path) -> None:
+    """One active job per image (jobs_one_active_per_image): join, don't duplicate."""
+    conn = _db(tmp_path)
+    first = submit(conn, case_id=1, type="carve", params={"image_id": 7}, submitted_by=1)
+    second = submit(conn, case_id=1, type="carve", params={"image_id": 7}, submitted_by=1)
+    assert first == second
+    conn.close()
+
+
 def test_other_image_is_not_locked(tmp_path: Path) -> None:
     conn = _db(tmp_path)
     submit(conn, case_id=1, type="carve", params={"image_id": 7}, submitted_by=1)

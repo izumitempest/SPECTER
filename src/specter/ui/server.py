@@ -43,11 +43,11 @@ from fastapi.templating import Jinja2Templates
 from specter.api import auth as authn
 from specter.api import deps as case_auth
 from specter.audit import writer
-from specter.carve import runner
-from specter.carve.runner import CarveError
 from specter.config import Settings, load_settings
 from specter.db import connect, reap_interrupted_jobs
-from specter.evidence import EvidenceError, hash_image, register_image
+from specter.evidence import EvidenceError, register_image
+from specter.jobs import manager as jobs_manager
+from specter.jobs.worker import run_job
 from specter.ui import data
 
 _log = logging.getLogger(__name__)
@@ -592,18 +592,25 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                     request, templates, "not-found.html", active="cases",
                     heading="Not found", crumbs="", status_code=404,
                 )
-            outcome = hash_image(
-                conn, settings=settings, case_id=case_id, image_row=row,
-                actor=str(user["username"]), actor_role=str(user["role"]),
+            job_id = jobs_manager.submit(
+                conn, case_id=case_id, type="hash", params={"image_id": image_id},
+                submitted_by=int(user["id"]),
             )
-        except EvidenceError as exc:
-            _log.warning("image hashing failed: %s", exc)
+            result = run_job(conn, settings, job_id,
+                             audit=(case_id, str(user["username"]), str(user["role"])))
+        except Exception as exc:
+            _log.exception("image hashing failed: %s", exc)
             return _redirect(f"/cases/{row['case_id'] if row is not None else ''}",
                              f"Hashing failed: {exc}")
         finally:
             conn.close()
+        if result["status"] != "done":
+            return _redirect(f"/cases/{case_id}",
+                             f"Job {job_id} {result['status']}: "
+                             f"{result.get('error') or result.get('detail')}")
+        outcome = result["outcome"]
         return _redirect(f"/cases/{case_id}",
-                         f"Hashed image {image_id}: {outcome['chunk_count']} chunks")
+                         f"Hashed image {image_id}: {outcome['chunk_count']} chunks (job {job_id})")
 
     # ----------------------------------------------------------------- carve
 
@@ -631,21 +638,29 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                     request, templates, "not-found.html", active="cases",
                     heading="Not found", crumbs="", status_code=404,
                 )
-            outcome = runner.carve_image(
-                conn, settings=settings, case_id=case_id, image_row=row,
-                actor=str(user["username"]), actor_role=str(user["role"]),
+            job_id = jobs_manager.submit(
+                conn, case_id=case_id, type="carve", params={"image_id": image_id},
+                submitted_by=int(user["id"]),
             )
-        except CarveError as exc:
-            _log.warning("carving failed: %s", exc)
+            result = run_job(conn, settings, job_id,
+                             audit=(case_id, str(user["username"]), str(user["role"])))
+        except Exception as exc:
+            _log.exception("carving failed: %s", exc)
             return _redirect(f"/cases/{row['case_id'] if row is not None else ''}",
                              f"Carving failed: {exc}")
         finally:
             conn.close()
+        if result["status"] != "done":
+            return _redirect(f"/cases/{case_id}",
+                             f"Job {job_id} {result['status']}: "
+                             f"{result.get('error') or result.get('detail')}")
+        outcome = result["outcome"]
         kinds: dict[str, int] = {}
         for recovery in outcome.recoveries:
             kinds[recovery.type] = kinds.get(recovery.type, 0) + 1
         summary = ", ".join(f"{count} {kind}" for kind, count in sorted(kinds.items())) or "nothing"
-        return _redirect(f"/cases/{case_id}?notice=Carved+image+{image_id}:+{summary}")
+        notice = f"Carved image {image_id}: {summary} (job {job_id})"
+        return _redirect(f"/cases/{case_id}", notice)
 
     # ------------------------------------------------------------- artifacts
 
@@ -811,9 +826,10 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         _csrf: None = Depends(require_csrf),
     ) -> Response:
         """Submit a hash or carve job (§4, M4-4)."""
+        if type not in ("hash", "carve"):
+            return _redirect(f"/cases/{case_id}", "Job type must be hash or carve.")
         conn = _conn(settings)
         try:
-            from specter.jobs.manager import submit
             user = _session_user(request, conn)
             assert user is not None
             denied = _deny_if_no_case_access(conn, request, user, case_id)
@@ -826,19 +842,29 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                     request, templates, "not-found.html", active="cases",
                     heading="Not found", crumbs="", status_code=404,
                 )
-            analyst = user
             params = {"image_id": image_id} if image_id else {}
-            job_id = submit(
+            job_id = jobs_manager.submit(
                 conn, case_id=case_id, type=type, params=params,
-                submitted_by=int(analyst["id"]),
+                submitted_by=int(user["id"]),
             )
+            result = run_job(conn, settings, job_id,
+                             audit=(case_id, str(user["username"]), str(user["role"])))
+            status = result["status"]
+            drained = result.get("drained", [])
+            extra = f" (+{len(drained)} queued job(s) ran)" if drained else ""
+            notice = {
+                "done": f"Job {job_id} done: {result.get('detail', '')}{extra}",
+                "paused_disk": f"Job {job_id} paused — disk pre-flight (§4.1.3){extra}",
+                "failed": f"Job {job_id} failed: {result.get('error', '')}{extra}",
+                "queued": f"Job {job_id} queued — {result.get('detail', 'waiting')}{extra}",
+            }.get(status, f"Job {job_id} {status}{extra}")
         except Exception:
             _log.exception("job submission failed")
             return _redirect(f"/cases/{case_id}",
                              "Job submission failed — see the server log.")
         finally:
             conn.close()
-        return _redirect(f"/jobs/{job_id}", f"Job {job_id} submitted")
+        return _redirect(f"/jobs/{job_id}", notice)
 
 
     @app.get("/jobs/{job_id}")
