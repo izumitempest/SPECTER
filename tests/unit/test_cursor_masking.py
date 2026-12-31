@@ -51,31 +51,49 @@ def test_cursor_never_double_recovers_the_same_spot() -> None:
 
 
 def test_cursor_reports_masked_bytes() -> None:
-    """The masking counter fires when one recovery covers another signature's magic."""
-    # Construct a JPEG whose entropy tail contains a valid PNG signature
-    # but sits inside what the JPG recovery reports.
-    png_takeover = b"\xff\xd8\xff" + b"\xff\xe0" + (6).to_bytes(2, "big") + b"abcd" \
-        + b"\xff\xda" + (5).to_bytes(2, "big") + b"\x01\x00\x00" \
-        + _png()[8:] + b"\xff\xd9"
-    # Both imaginatories point at the same spot; the later one must be masked.
-    result = scan(png_takeover, window=1 << 20, safety_cap=1 << 20, alignment=0,
+    """A clean (high-confidence) JPEG covering another magic is accounted for
+    as carved bytes, NOT as masking loss (§9.4)."""
+    png = _png()
+    jpg = (b"\xff\xd8\xff" + b"\xff\xe0" + (6).to_bytes(2, "big") + b"abcd"
+           + b"\xff\xda" + (5).to_bytes(2, "big") + b"\x01\x00\x00"
+           + b"\x10" * 32 + png + b"\xff\xd9")
+    result = scan(jpg, window=1 << 20, safety_cap=1 << 20, alignment=0,
                   signatures=specter.carve.signatures.default_signatures())
-    sub = [r for r in result.recoveries if r.type == "png"]
-    # The PNG magic lives inside the JPG recovery → JPG wins, PNG is dropped
-    assert (
-        not sub
-        or result.stats is not None
-        and result.stats.masked_bytes >= png_takeover.find(b"PNG")
-    )
+    jpgs = [r for r in result.recoveries if r.type == "jpg"]
+    assert len(jpgs) == 1
+    assert jpgs[0].confidence == "high"  # sanity: the fixture parses cleanly
+    assert [r for r in result.recoveries if r.type == "png"] == []  # cursor skip
+    assert result.stats is not None
+    assert result.stats.masked_bytes == 0
+
+
+def test_fallback_recovery_counts_as_masked_bytes() -> None:
+    """A low-confidence fallback span that swallows another magic DOES count
+    as masking loss (§9.4: files lost inside fallback regions)."""
+    png = _png()
+    fake = (b"\xff\xd8\xff" + b"\xff\xe0\x00\x02"  # malformed APPn → fallback
+            + b"\x10" * 8 + png + b"\xff\xd9")
+    result = scan(fake, window=1 << 20, safety_cap=1 << 20, alignment=0,
+                  signatures=specter.carve.signatures.default_signatures())
+    jpgs = [r for r in result.recoveries if r.type == "jpg"]
+    assert len(jpgs) == 1
+    assert jpgs[0].confidence == "low"  # sanity: the fallback path fired
+    assert [r for r in result.recoveries if r.type == "png"] == []
+    assert result.stats is not None
+    assert result.stats.masked_bytes == jpgs[0].length
 
 
 def test_attempted_lowconfidence_region_is_skipped() -> None:
-    """An attempted (capped) recovery still advances the cursor per §9.4."""
-    # A truncated JPEG whose parse goes through the fallback writes low,
-    # but its span is still claimed and the next magic inside is skipped.
+    """A clean entropy span still advances the cursor per §9.4: a magic inside
+    the carved region is never emitted, and the region is not masking loss."""
     fake = b"\xff\xd8\xff" + b"\xff\xda" + (5).to_bytes(2, "big") + b"\x01\x00\x00" + b"\x11" * 16
-    inner_png = fake + _png()
+    inner_png = fake + _png() + b"\xff\xd9"
     result = scan(inner_png, window=1 << 20, safety_cap=1 << 20, alignment=0,
                   signatures=specter.carve.signatures.default_signatures())
-    overlay = result.recoveries  # jpg masks png (same start or overlap)
-    assert len(overlay) <= 2  # at most one recovery wins per span
+    jpgs = [r for r in result.recoveries if r.type == "jpg"]
+    assert len(jpgs) == 1
+    assert jpgs[0].confidence == "high"
+    # The PNG magic sits inside the carved span: the cursor skips it outright.
+    assert [r for r in result.recoveries if r.type == "png"] == []
+    assert result.stats is not None
+    assert result.stats.masked_bytes == 0
