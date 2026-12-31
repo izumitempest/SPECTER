@@ -46,6 +46,7 @@ from specter.audit import writer
 from specter.config import Settings, load_settings
 from specter.db import connect, reap_interrupted_jobs
 from specter.evidence import EvidenceError, register_image
+from specter.integrity import manifest as manifest_mod
 from specter.jobs import manager as jobs_manager
 from specter.jobs.worker import run_job
 from specter.ui import data
@@ -1110,6 +1111,49 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
                        artifact_type=artifact_row["type"] if artifact_row else "?",
                        artifact_offset=int(artifact_row["offset"]) if artifact_row else 0,
                        proof_data=proof_data)
+
+    # ------------------------------------------------------------------ manifest export / verify
+
+    @app.get("/cases/{case_id}/manifest")
+    def manifest_page(request: Request, case_id: int) -> Response:
+        conn = _conn(settings)
+        try:
+            user = _session_user(request, conn)
+            assert user is not None  # middleware already gated
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not _case_exists(conn, case_id):
+                return _render(request, templates, "not-found.html", active="cases",
+                               heading="Case not found", crumbs="", status_code=404)
+            manifest = manifest_mod.export_manifest(conn, case_id)
+        finally:
+            conn.close()
+        return _render(request, templates, "manifest.html", active="cases",
+                       heading=f"Manifest for case {case_id}",
+                       crumbs=f"Cases / {case_id}", manifest=manifest)
+
+    @app.post("/cases/{case_id}/manifest/verify")
+    def manifest_verify(request: Request, case_id: int,
+                        _csrf: None = Depends(require_csrf)) -> Response:
+        conn = _conn(settings)
+        try:
+            user = _session_user(request, conn)
+            assert user is not None
+            denied = _deny_if_no_case_access(conn, request, user, case_id)
+            if denied is not None:
+                return denied
+            if not _case_exists(conn, case_id):
+                return _render(request, templates, "not-found.html", active="cases",
+                               heading="Case not found", crumbs="", status_code=404)
+            manifest = manifest_mod.export_manifest(conn, case_id)
+            verify_result = manifest_mod.verify_manifest(conn, case_id, manifest)
+        finally:
+            conn.close()
+        if verify_result["ok"]:
+            return _redirect(f"/cases/{case_id}/manifest", "Manifest verified")
+        return _redirect(f"/cases/{case_id}/manifest",
+                         f"Manifest verification failed: {', '.join(verify_result['problems'])}")
 
     # ------------------------------------------------------------------ audit
 

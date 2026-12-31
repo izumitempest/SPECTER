@@ -131,19 +131,22 @@ hash sets.
 
     Partly delivered by 0020 as server-rendered routes: case creation, image
     registration, hashing, carving, the artifact list, and a hex view all exist.
-    Missing: serve-by-ID with containment, and manifest export (tracked in #3).
-    Hex byte-range paging is not implemented; the console shows a 4 KiB prefix.
+    Missing: hex byte-range paging (console shows a 4 KiB prefix).
+    Manifest UI routes delivered by 0047: GET /cases/{id}/manifest exports and
+    renders manifest.html; POST /cases/{id}/manifest/verify re-exports and
+    verifies, both case-scoped (404) and CSRF-guarded. Issue #3 closed.
 
     Update (0044): job submit and status are real — /jobs executes the job
     synchronously through the worker and the status page shows the result.
     Serve-by-ID shipped with 0020/0042 (artifact/image blob routes with
-    realpath containment); only the manifest UI routes remain, tracked in #3.
+    realpath containment).
 
 | M4-5 | `ui`: Jinja2 templates (dashboard, case, triage, hex viewer 256 B pages, audit trail + verify button, manifest export); ≤300 lines JS; octet-stream only | §11 | [ ] |
 
     Partly delivered by 0020: nine templates exist with no JavaScript at all, a hex
-    view, and an audit page with a verify action. Missing: triage views, 256 B hex
-    paging, and manifest export. Design decisions are in `docs/design/ui-design-plan.md`.
+    view, and an audit page with a verify action. Manifest export UI routes delivered
+    by 0047. Missing: triage views, 256 B hex paging. Design decisions are in
+    `docs/design/ui-design-plan.md`.
 
 | M4-6 | E2E smoke (httpx): create case → register → carve → verify chain → export manifest | §11, §12 | [ ] |
 
