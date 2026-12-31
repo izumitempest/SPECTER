@@ -15,6 +15,7 @@ from __future__ import annotations
 import mmap
 import os
 import struct
+import sys
 from dataclasses import dataclass
 
 
@@ -76,10 +77,12 @@ def open_image(path: str | os.PathLike[str]) -> ReadOnlyImage:
     except OSError as exc:
         raise ImageOpenError(f"Image cannot be opened read-only: {exc}") from exc
     try:
-        if os.name == "posix":
-            mapping = mmap.mmap(fd, 0, prot=mmap.PROT_READ)
-        else:
+        if sys.platform == "win32":
+            # Windows stubs know only `access=`; POSIX stubs know only `prot=`.
+            # Platform-narrowed so mypy on either OS checks the right branch.
             mapping = mmap.mmap(fd, 0, access=mmap.ACCESS_READ)
+        else:
+            mapping = mmap.mmap(fd, 0, prot=mmap.PROT_READ)
     except OSError as exc:
         # A directory, a device that refuses a mapping, or a file that is not
         # seekable all land here. Registration checks for these first, so
