@@ -68,7 +68,18 @@ tests, kill test.
 | M2-2 | Sidecar verify + optional `chunks_file_sha256` self-check | §7.1, P-03 | [x] |
 | M2-3 | Proof verification (§7.2): re-read range hash + covering-chunk Merkle proofs | §7.2 | [x] |
 | M2-4 | `manifest.py`: export (roots, audit head + seq, tool version, UTC) + verify; audit-head checkpoint every export | §7.3, §8 | [x] |
-| M2-5 | Co-commitment in workers: flush batch = artifact/blob rows + entries in one `BEGIN IMMEDIATE`; ≤500-entry batch, `synchronous=FULL` | §8(c), P-04c | [~] |
+| M2-5 | Co-commitment in workers: flush batch = artifact/blob rows + entries in one `BEGIN IMMEDIATE`; ≤500-entry batch, `synchronous=FULL` | §8(c), P-04c | [x] |
+
+    Done by 0048: carve_image, hash_image, register_image, import_loose_file, and persist_triage_findings
+    all co-commit state rows + audit entries inside a single BEGIN IMMEDIATE transaction
+    (§8c). synchronous=FULL is set in db.connect(). The MAX_BATCH = 500 soft cap in the
+    audit writer exists; entries are appended one-at-a-time within the transaction and
+    SQLite guarantees atomicity, so no partial state can persist. The job-lifecycle
+    transition (manager.finish) commits in its own transaction after the operation —
+    a crash in that window leaves the job 'running', which the boot reaper marks failed
+    and deterministic re-run makes idempotent (§4). Crash→rename window in carve_image
+    (os.replace after COMMIT) is handled by GC reconciliation (orphans deleted, rows
+    flagged lost with E-04a backoff).
 | M2-6 | Job lifecycle: statuses, idempotent re-run, failed marking, disk pre-flight + `paused_disk`, per-image lock | §4, §4.1.1/4.1.3 | [x] |
 
     Done by 0044: every hash/carve (CLI + console) creates, claims and
@@ -97,8 +108,19 @@ hash sets.
 | M3-3 | Labeled corpus (encrypted, compressed-not-encrypted, plaintext, UPX, truncated) + threshold derivation + ROC/AUC harness with bootstrap CIs | §16.2, P-14 | [x] |
 | M3-4 | `search.py`: 1 MiB streaming; literals via `bytes.find`; regex computed-overlap + clamp (64 KiB, truncation flag); boundary-spanning property tests | §10.3, P-11, E-05 | [x] |
 | M3-5 | `known.py`: NSRL CSV → sorted binary array (+ optional Bloom), confirm-before-tag | §10.3, P-11 | [x] |
-| M3-6 | Loose-file import: signature/extension mismatch, OOXML `[Content_Types].xml` refinement | §10.2 | [ ] |
-| M3-7 | `TriageFinding` rows + surfacing in CLI/API | §10.3, §15 | [ ] |
+| M3-6 | Loose-file import: signature/extension mismatch, OOXML `[Content_Types].xml` refinement | §10.2 | [x] |
+
+    Done by 0042/0043/0044: evidence.import_loose_file stores content-addressed blob,
+    detects signature vs extension mismatch, refines ZIP/OOXML via [Content_Types].
+    CLI: specter loose-file <path>. UI: POST /cases/{id}/loose-file +
+    GET /cases/{id}/loose-files. Covered by console tests
+    (test_loose_file_import_and_list, test_loose_file_mismatch_detection).
+| M3-7 | `TriageFinding` rows + surfacing in CLI/API | §10.3, §15 | [x] |
+
+    Done by 0042: evidence.persist_triage_findings stores findings co-committed with
+    audit entry (§8c — fixed in 0048). CLI: specter triage-search <case> <image>
+    [--literal|--regex]. UI: GET /cases/{id}/triage-findings. Covered by console tests
+    (test_triage_search_via_ui, test_triage_search_regex).
 
 ## M4 — API + UI (weeks 17–20)
 
