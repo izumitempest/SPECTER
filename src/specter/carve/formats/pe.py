@@ -15,6 +15,8 @@ Tasks: M1-2, M1-4.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 SIGNATURE = b"MZ"
@@ -24,7 +26,7 @@ _COFF_LEN = 20
 _SECT_LEN = 40
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     """Attempt PE recovery from a candidate MZ at ``offset``.
 
     Returns None when the candidate fails validation — an MZ that does not

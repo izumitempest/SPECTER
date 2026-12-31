@@ -24,6 +24,7 @@ buffer, and each parser does its own structure-checked validation.
 
 from __future__ import annotations
 
+import mmap
 import time
 from dataclasses import dataclass, field
 
@@ -57,7 +58,7 @@ class ScanResult:
 
 
 def scan(
-    data: bytes,
+    data: bytes | mmap.mmap,
     *,
     window: int = 128 * 1024 * 1024,
     safety_cap: int = 50 * 1024 * 1024,

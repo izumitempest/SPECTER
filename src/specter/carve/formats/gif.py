@@ -16,6 +16,8 @@ a low-confidence flag — we never read past the candidate's region.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 SIGNATURE = b"GIF8"
@@ -23,7 +25,7 @@ SIGNATURE = b"GIF8"
 _LSD_LEN = 7  # width(2) height(2) packed(1) bgcolor(1) aspect(1)
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     size = len(buf)
     limit = min(offset + cap, size)
     if offset + 6 > limit or bytes(buf[offset : offset + 4]) != SIGNATURE:

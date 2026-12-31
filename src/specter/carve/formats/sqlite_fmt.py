@@ -10,12 +10,14 @@ Tasks: M1-2.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 SIGNATURE = b"SQLite format 3\x00"
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     size = len(buf)
     limit = min(offset + cap, size)
     if offset + 100 > limit or bytes(buf[offset : offset + 16]) != SIGNATURE:

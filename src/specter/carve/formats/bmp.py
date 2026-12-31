@@ -9,12 +9,14 @@ Tasks: M1-2.
 
 from __future__ import annotations
 
+import mmap
+
 from specter.carve.types import Recovery
 
 SIGNATURE = b"BM"
 
 
-def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
+def parse(buf: bytes | mmap.mmap, offset: int, cap: int) -> Recovery | None:
     size = len(buf)
     limit = min(offset + cap, size)
     if offset + 14 > limit or bytes(buf[offset : offset + 2]) != SIGNATURE:

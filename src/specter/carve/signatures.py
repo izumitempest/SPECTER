@@ -17,6 +17,7 @@ change to carving behavior is traceable to a table version.
 
 from __future__ import annotations
 
+import mmap
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -25,7 +26,7 @@ from specter.carve.types import Recovery
 #: Signature-table version, recorded in the audit config snapshot (§8).
 SIGNATURE_TABLE_VERSION = 1
 
-ParserFn = Callable[[bytes, int, int], "Recovery | None"]  # (buffer, offset, cap)
+ParserFn = Callable[[bytes | mmap.mmap, int, int], "Recovery | None"]  # (buffer, offset, cap)
 
 
 @dataclass(frozen=True)
