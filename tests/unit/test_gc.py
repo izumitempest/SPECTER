@@ -170,3 +170,66 @@ def test_no_crash_on_empty_blobs_dir(tmp_path):
     # cafebab1 and 00000002 have refcount=0 -> deleted, not flagged lost.
     assert report.rows_flagged_lost == 1
     conn.close()
+
+
+def test_phase2_recheck_spares_blob_recreated_mid_gc(tmp_path, monkeypatch):
+    """E-02 regression: a writer that re-creates a deleted blob row before
+    phase 2 must not lose the file (the phase-2 re-check skips it)."""
+    import specter.store.gc as gc_module
+
+    conn = _case_db(tmp_path)
+    blobs_dir = tmp_path / "blobs"
+    blobs_dir.mkdir()
+    _write_blob(blobs_dir, "cafebab1", b"live data")
+    real_delete_zero_ref = gc_module._delete_zero_ref_rows
+
+    def recreating_delete(c, shas):
+        real_delete_zero_ref(c, shas)
+        # A racing writer re-creates the row before phase 2 — the same
+        # INSERT ... ON CONFLICT DO UPDATE refcount=refcount+1 a carve does.
+        c.execute(
+            "INSERT INTO blobs (sha256, storage_path, size, refcount, status)"
+            " VALUES ('cafebab1', ?, 200, 1, 'active')",
+            (str(blobs_dir / "cafebab1"),),
+        )
+
+    monkeypatch.setattr(gc_module, "_delete_zero_ref_rows", recreating_delete)
+    run_gc(conn, blobs_dir, case_id=1, actor="alice", actor_role="examiner")
+
+    assert (blobs_dir / "cafebab1").exists()  # spared by the re-check
+    row = conn.execute(
+        "SELECT refcount FROM blobs WHERE sha256 = 'cafebab1'"
+    ).fetchone()
+    assert row is not None and row["refcount"] == 1
+    conn.close()
+
+
+def test_reconciliation_rides_out_commit_rename_window(tmp_path, monkeypatch):
+    """E-04a regression: an active row whose file is mid-commit (commit-rename
+    window) must not be flagged lost; the five checks give it time to land."""
+    import specter.store.gc as gc_module
+
+    conn = _case_db(tmp_path)
+    blobs_dir = tmp_path / "blobs"
+    blobs_dir.mkdir()
+    # 'deadbeef' is active with refcount 1 and NO file on disk; point its
+    # storage_path into our dir so the commit→rename window happens here.
+    conn.execute("UPDATE blobs SET storage_path = ? WHERE sha256 = 'deadbeef'",
+                 (str(blobs_dir / "deadbeef"),))
+    conn.commit()
+    created: list[bool] = []
+
+    def fake_sleep(_seconds):
+        if not created:
+            (blobs_dir / "deadbeef").write_bytes(b"committed")
+            created.append(True)
+
+    monkeypatch.setattr(gc_module.time, "sleep", fake_sleep)
+    report = run_gc(conn, blobs_dir, case_id=1, actor="alice", actor_role="examiner")
+
+    row = conn.execute(
+        "SELECT status FROM blobs WHERE sha256 = 'deadbeef'"
+    ).fetchone()
+    assert row is not None and row["status"] == "active"
+    assert report.rows_flagged_lost == 0
+    conn.close()
