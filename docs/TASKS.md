@@ -33,10 +33,11 @@ into the spec (§0). The drop order for behind-schedule cuts is defined in §18.
 | M0-12 | CLI vertical slice: `init` / `image add` / `hash` / `carve` / `list` | §18 M0, §6 | [x] |
 | M0-13 | Security baseline wiring: argon2id helper (pinned params), JWT keyfile bootstrap in `specter init` | §12, P-12 | [x] |
 | M0-14 | Determinism: same image → identical artifact list (golden regression) | §17, §16.7 | [x] |
-| M0-15 | Remote CI green end to end: `ruff check .`, `mypy src`, `pytest -q` on Linux and Windows | §17, §18 | [ ] |
+| M0-15 | Remote CI green end to end: `ruff check .`, `mypy src`, `pytest -q` on Linux and Windows | §17, §18 | [x] |
 
-    Note: the remote workflow has been failing at `ruff check .` since 0016; the
-    local gate passes. The row above stays unchecked until a remote run passes.
+    Remote CI passes on ubuntu/windows × 3.11/3.12 (ruff, mypy, pytest). The
+    earlier ruff failure since 0016 is resolved. Verified on the latest push to
+    main.
 
 ## M1 — Carving engine (weeks 4–8)
 
