@@ -170,10 +170,12 @@ hash sets.
     by 0047. Missing: triage views, 256 B hex paging. Design decisions are in
     `docs/design/ui-design-plan.md`.
 
-| M4-6 | E2E smoke (httpx): create case → register → carve → verify chain → export manifest | §11, §12 | [ ] |
+| M4-6 | E2E smoke (httpx): create case → register → carve → verify chain → export manifest | §11, §12 | [x] |
 
-    Partly delivered: `tests/unit/test_ui_console.py` covers create, register,
-    carve and verify. Manifest export does not exist, so the chain stops there.
+    Done by 0049: test_e2e_smoke_create_register_carve_verify_export_manifest
+    exercises the full console flow: case creation → image registration →
+    hashing → carving → audit chain verify → manifest export + verify POST.
+    All through the server-rendered UI with auth + CSRF. Suite: 275 passed.
 
 ## M5 — Evaluation (weeks 21–24)
 

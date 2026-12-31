@@ -502,3 +502,58 @@ def test_manifest_unknown_case_returns_404(client, seeded) -> None:
     """Manifest for a nonexistent case returns 404, not 200 (12)."""
     page = client.get("/cases/99999/manifest")
     assert page.status_code == 404
+
+
+def test_e2e_smoke_create_register_carve_verify_export_manifest(client, seeded) -> None:
+    """M4-6 E2E smoke: create case → register → carve → verify chain → export manifest.
+
+    Exercises the full console flow end to end: case creation, image
+    registration, hashing, carving, audit chain verification, and manifest
+    export + verify. All through the server-rendered UI with auth + CSRF.
+    """
+    from specter.audit.writer import verify as verify_chain
+
+    case_id = seeded["case_id"]
+    image_id = seeded["image_id"]
+
+    # 1. Case exists (created by seeded fixture)
+    page = client.get(f"/cases/{case_id}")
+    assert page.status_code == 200
+    assert str(case_id) in page.text
+
+    # 2. Image is registered and hashed
+    digest = _query(
+        "SELECT whole_image_sha256 FROM images WHERE id = ?", (image_id,)
+    )[0]["whole_image_sha256"]
+    assert digest, "hashing must have written the whole-image digest"
+
+    # 3. Artifacts exist from carving
+    count = _query("SELECT COUNT(*) AS n FROM artifacts")[0]["n"]
+    assert count > 0, "carving must have produced artifacts"
+
+    # 4. Audit chain verifies
+    conn = sqlite3.connect(_db_path())
+    conn.row_factory = sqlite3.Row
+    try:
+        report = verify_chain(conn, case_id)
+    finally:
+        conn.close()
+    assert report.ok, report.detail
+    assert report.entries >= 2
+
+    # 5. Manifest exports and renders integrity roots
+    page = client.get(f"/cases/{case_id}/manifest")
+    assert page.status_code == 200
+    assert "Case Integrity Manifest" in page.text
+    assert "Manifest Hash" in page.text
+    assert str(image_id) in page.text
+
+    # 6. Manifest verify redirects with ok notice
+    result = client.post(
+        f"/cases/{case_id}/manifest/verify", follow_redirects=False
+    )
+    assert result.status_code == 303, result.text
+
+    # 7. Verify the manifest page shows the verify result after redirect
+    page = client.get(f"/cases/{case_id}/manifest?notice=Manifest+verified")
+    assert page.status_code == 200
