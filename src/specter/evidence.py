@@ -84,6 +84,10 @@ def register_image(
         dest_dir = verified_copy_path(settings, case_id)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src.name
+        if dest.exists():
+            raise EvidenceError(
+                f"verified copy destination already exists: {dest}"
+            )
         try:
             dest.write_bytes(src.read_bytes())
         except OSError as exc:  # pragma: no cover - depends on the filesystem
@@ -91,6 +95,10 @@ def register_image(
         if src.stat().st_size != dest.stat().st_size:
             raise EvidenceError("verified copy failed: sizes differ")
         verified_copy = str(dest)
+        # When a verified copy is made, the image path recorded in the DB is
+        # the copy path so that hashing, carving and proof verification open
+        # the immutable copy rather than the mutable original (§6, #28).
+        target_path = verified_copy
 
     st = src.stat()
     insert = (

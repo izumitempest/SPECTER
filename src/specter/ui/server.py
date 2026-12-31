@@ -251,8 +251,7 @@ def build_console_app(settings: Settings | None = None) -> FastAPI:
         else:
             host_only = host.split(":", 1)[0]
         loopback = (
-            host_only in ("localhost", "testserver", "[::1]")
-            or host_only.startswith("127.")
+            host_only in ("localhost", "testserver", "[::1]", "127.0.0.1")
         )
         if host_only and not loopback:
             return PlainTextResponse("Host header rejected.", status_code=403)

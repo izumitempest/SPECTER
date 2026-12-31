@@ -123,7 +123,7 @@ def verify(conn: sqlite3.Connection, case_id: int) -> ChainReport:
     the stored canonical payload. Returns the first break's seq if found.
     """
     q = (
-        "SELECT seq, prev_hash, payload, entry_hash "
+        "SELECT seq, prev_hash, payload, entry_hash, actor, actor_role, recorded_at "
         "FROM audit_entries WHERE case_id = ? ORDER BY seq"
     )
     rows = conn.execute(q, (case_id,)).fetchall()
@@ -137,6 +137,19 @@ def verify(conn: sqlite3.Connection, case_id: int) -> ChainReport:
         if row["prev_hash"] != expected_prev:
             return ChainReport(False, expected_seq - 1, seq, f"prev_hash mismatch at {seq}")
         payload = json.loads(row["payload"])
+        # Cross-check payload fields against stored columns so DB write
+        # access cannot tamper with displayed metadata while keeping the
+        # chain hash valid (§8, CodeQL #23/#29).
+        if payload.get("seq") != seq:
+            return ChainReport(False, expected_seq - 1, seq, f"payload seq mismatch at {seq}")
+        if payload.get("prev_hash") != row["prev_hash"]:
+            return ChainReport(False, expected_seq - 1, seq, f"payload prev_hash mismatch at {seq}")
+        if payload.get("actor") != row["actor"]:
+            return ChainReport(False, expected_seq - 1, seq, f"payload actor mismatch at {seq}")
+        if payload.get("actor_role") != row["actor_role"]:
+            return ChainReport(False, expected_seq - 1, seq, "payload actor_role mismatch")
+        if payload.get("ts") != row["recorded_at"]:
+            return ChainReport(False, expected_seq - 1, seq, "payload recorded_at mismatch")
         if entry_hash(payload) != row["entry_hash"]:
             return ChainReport(False, expected_seq - 1, seq, f"entry_hash mismatch at {seq}")
         expected_prev = row["entry_hash"]

@@ -194,5 +194,17 @@ def verify_manifest(
             f"audit seq mismatch: manifest={manifest.get('audit_seq')}, "
             f"current={chain_report.entries}"
         )
+    # Cross-check the exported audit head hash against the current head so
+    # DB write access cannot rewrite the chain while keeping the entry count
+    # (§8c, CodeQL #24).
+    head_row = conn.execute(
+        "SELECT entry_hash FROM audit_entries WHERE case_id = ? ORDER BY seq DESC LIMIT 1",
+        (case_id,),
+    ).fetchone()
+    if head_row is not None and manifest.get("audit_head") != head_row["entry_hash"]:
+        problems.append(
+            f"audit head mismatch: manifest={manifest.get('audit_head')}, "
+            f"current={head_row['entry_hash']}"
+        )
 
     return {"ok": len(problems) == 0, "problems": problems}

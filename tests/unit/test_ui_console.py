@@ -262,14 +262,12 @@ def test_tampered_payload_is_reported(seeded):
     assert "broken" in checked.headers["location"].lower()
 
 
-def test_tampered_column_outside_the_payload_is_not_detected(seeded):
-    """The known defect, as a test.
+def test_tampered_column_outside_the_payload_is_detected(seeded):
+    """Tampering with the actor column outside the payload is now detected.
 
-    ``actor`` exists both inside the hashed payload and in a column the hash does
-    not cover. Changing only the column leaves the payload intact, so
-    verification reports a healthy chain. This is the defect recorded in
-    critic-analysis/evidence/results/e6.json, and the audit page text says the
-    chain is self-consistent rather than tamper-proof.
+    ``actor`` exists both inside the hashed payload and as a stored column.
+    Changing only the column creates a mismatch between the payload and the
+    column, so verification reports a broken chain. This closes CodeQL #23/#29.
     """
     conn = sqlite3.connect(_db_path())
     try:
@@ -285,7 +283,7 @@ def test_tampered_column_outside_the_payload_is_not_detected(seeded):
         "/audit/verify", data={"case": seeded["case_id"]}, follow_redirects=False
     )
     assert checked.status_code == 303
-    assert "verified" in checked.headers["location"].lower()
+    assert "broken" in checked.headers["location"].lower()
 
 
 def test_settings_page_lists_proposed_components(client):
