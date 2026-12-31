@@ -12,7 +12,6 @@ from specter.carve.formats import zip as zipm
 from specter.carve.scanner import scan
 from specter.carve.signatures import default_signatures
 
-
 # --- GIF -------------------------------------------------------------------
 
 
@@ -176,7 +175,12 @@ class TestZip:
 
 class TestScannerWithGifZip:
     def test_scanner_finds_both(self) -> None:
-        jpg_like = b"\xff\xd8\xff\xe0\x00\x06ab\x00" + b"\xff\xda\x00\x05\x01\x00\x00" + b"\x10" * 16 + b"\xff\xd9"
+        jpg_like = (
+            b"\xff\xd8\xff\xe0\x00\x06ab\x00"
+            + b"\xff\xda\x00\x05\x01\x00\x00"
+            + b"\x10" * 16
+            + b"\xff\xd9"
+        )
         gif_part = _gif_minimal()
         zip_part = _zip_two_files()
         img = (
@@ -187,6 +191,9 @@ class TestScannerWithGifZip:
             + b"\x00" * (512 - len(gif_part) % 512)
             + zip_part
         )
-        result = scan(img, window=1 << 20, safety_cap=1 << 20, alignment=512, signatures=default_signatures())
+        result = scan(
+            img, window=1 << 20, safety_cap=1 << 20, alignment=512,
+            signatures=default_signatures(),
+        )
         types = sorted(x.type for x in result.recoveries)
         assert types == ["gif", "jpg", "zip"], result.recoveries

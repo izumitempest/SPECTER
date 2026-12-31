@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from svgkit import arrow, box, diamond, head, label, save, text, wrap
+from svgkit import arrow, box, diamond, head, label, save, text
 
 W, H = 820, 1120
 CX = 300
@@ -50,8 +50,9 @@ p += box(636, 438, 168, 66, "Reject, advance one byte", dashed=False, title_size
 p += arrow(720, 438, 720, 371)
 p += label(724, 290, "rescan")
 
-p.append(text(CX, 1082, "Transaction boundary: audit entries are committed with the rows they describe",
-          14, fill="#555555"))
+p.append(text(CX, 1082,
+              "Transaction boundary: audit entries are committed with the rows they describe",
+              14, fill="#555555"))
 
 svg, png = save("figure-3-2-operational-flow.svg", p)
 print(svg, png, png.stat().st_size)

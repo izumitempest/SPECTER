@@ -15,8 +15,11 @@ need background parallelism.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
-from typing import Iterable
+from typing import TypeVar
+
+T = TypeVar("T")
 
 
 def make_pool(max_workers: int | None = None) -> ProcessPoolExecutor:
@@ -24,7 +27,9 @@ def make_pool(max_workers: int | None = None) -> ProcessPoolExecutor:
     return ProcessPoolExecutor(max_workers=max_workers)
 
 
-def map_parallel(fn, items: Iterable, max_workers: int | None = None) -> list:
+def map_parallel(
+    fn: Callable[[T], T], items: Iterable[T], max_workers: int | None = None
+) -> list[T]:
     """Apply ``fn`` to every item across the pool; results in input order.
 
     Synchronous sugar for callers that don't yet code against futures.

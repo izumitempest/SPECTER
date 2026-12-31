@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Artifacts — SPECTER console{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Filter</h2>
+      <span class="note">Showing at most {{ limit }} rows. Narrow the filters for more.</span>
+    </div>
+    <form method="get" action="/artifacts">
+      <div class="button-row">
+        <label for="case">Case
+          <select id="case" name="case">
+            <option value="">all</option>
+            {% for case in cases %}
+              <option value="{{ case.id }}" {% if selected_case == case.id %}selected{% endif %}>
+                {{ case.name }}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <label for="type">Type
+          <input id="type" name="type" value="{{ selected_type }}" list="known-types"
+                 autocomplete="off" />
+          <datalist id="known-types">
+            <option value="png"></option><option value="jpeg"></option><option value="gif"></option>
+            <option value="zip"></option><option value="pdf"></option><option value="sqlite"></option>
+            <option value="bmp"></option><option value="mp4"></option><option value="pe"></option>
+          </datalist>
+        </label>
+        <label for="confidence">Confidence
+          <select id="confidence" name="confidence">
+            <option value="">all</option>
+            <option value="high" {% if selected_confidence == 'high' %}selected{% endif %}>high</option>
+            <option value="low" {% if selected_confidence == 'low' %}selected{% endif %}>low</option>
+          </select>
+        </label>
+        <label for="known" style="margin-left: var(--sp-space-4);">
+          <input id="known" name="known" type="checkbox" value="hide" {% if known == 'hide' %}checked{% endif %} />
+          Hide known files
+        </label>
+        <button class="button" type="submit">Apply</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head"><h2>Recovered artifacts</h2>
+      <span class="note">{{ artifacts | length }} shown</span></div>
+    {% if artifacts %}
+      <div class="table-wrap">
+        <table class="grid">
+          <caption>
+            Offsets and lengths are byte positions in the source image. Confidence is the
+            parser's own label, not a measurement; the evaluation reports how often each
+            label is correct.
+          </caption>
+          <thead>
+            <tr>
+              <th>ID</th><th>Case image</th><th>Type</th><th>Offset</th><th>Length</th>
+              <th>Confidence</th><th>Content SHA-256</th><th>Carved at</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for artifact in artifacts %}
+              <tr>
+                <td class="num">{{ artifact.id }}</td>
+                <td class="mono">{{ artifact.image_id }} · {{ artifact.image_path }}</td>
+                <td>{{ artifact.type }}
+                  {% if artifact.confidence == 'high' %}
+                    <span class="chip chip--ok">high</span>
+                  {% elif artifact.confidence == 'low' %}
+                    <span class="chip chip--warn">low</span>
+                  {% else %}
+                    <span class="chip">{{ artifact.confidence }}</span>
+                  {% endif %}
+                </td>
+                <td class="num">{{ artifact.offset }}</td>
+                <td class="num">{{ artifact.length }}</td>
+                <td></td>
+                <td class="mono">{{ artifact.content_sha256[:16] }}…</td>
+                <td class="mono">{{ artifact.carved_at }}</td>
+                <td class="actions"><a href="/artifacts/{{ artifact.id }}">Inspect</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">
+        Nothing recovered with these filters. If the case has an image but no artifacts,
+        hash and carve it first.
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

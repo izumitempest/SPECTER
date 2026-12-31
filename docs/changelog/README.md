@@ -49,3 +49,5 @@ The index table below is updated in the same commit as the entry it lists.
 | 0017 | 2026-09-27 | change | M1-3 done: JPEG fill bytes, dangling FF, progressive SOS | — |
 | 0018 | 2026-09-27 | change | M1-4/5/6 done: O(1) rejection, masking, blob store | — |
 | 0019 | 2026-09-27 | fix | Gate-signal: literalize SQL text in store/blob.py | — |
+| 0020 | 2026-11-15 | feature | Web console (M4-1/4/5 partial): carve and evidence paths extracted, `specter serve`, nine templates, ten route tests, design plan | docs/design/ui-design-plan.md |
+| 0042 | 2026-12-31 | security/correctness | Repository-wide audit and remediation (PDF last-EOF, GC two-phase re-verify + safe orphans, loose-file blob materialization, job submit atomicity + reaper, JWT keyfile, .env parser, console CSRF/Host/headers/containment, regex computed-overlap, PE/MP4/BMP parsers, masking metric) | docs/audit/2026-12-31-technical-security-audit.md |

@@ -4,18 +4,15 @@ from __future__ import annotations
 
 import zlib
 
-import pytest
-
 from specter.carve.formats import jpeg, png
 from specter.carve.scanner import scan
-
 
 # --- synthetic builders -----------------------------------------------------
 
 
 def make_jpeg(*, entropy_tail: bytes = b"\x11\x22\xff\x00\xaa", eoi: bytes = b"\xff\xd9") -> bytes:
     """Minimal valid JPEG: SOI, APP0, SOS, then entropy data and EOI."""
-    app0 = b"\xff\xe0" + (2 + 4).to_bytes(2, "big") + b"abcd"  # 4-byte payload keeps simp le boundary
+    app0 = b"\xff\xe0" + (2 + 4).to_bytes(2, "big") + b"abcd"  # 4-byte payload
     sos = b"\xff\xda" + (2 + 3).to_bytes(2, "big") + b"\x01\x00\x00"  # 3 payload bytes
     return b"\xff\xd8\xff" + app0 + sos + entropy_tail + eoi
 
@@ -211,8 +208,23 @@ class TestScanner:
             (r.type, r.offset, r.length) for r in b.recoveries
         ]
 
-    def test_stats_report_masking(self) -> None:
+    def test_stats_report_masking_clean_recovery_is_not_masking(self) -> None:
+        # §9.4: masking rate counts files lost inside *fallback* spans.
+        # A clean structural JPEG carve skips bytes that are accounted for.
         image = b"\x00" * 512 + make_jpeg()
+        result = scan(image, safety_cap=1 << 20, alignment=512)
+        assert result.stats is not None
+        assert result.stats.recovered >= 1
+        assert result.stats.masked_bytes == 0
+
+    def test_stats_report_masking_fallback_span_counts(self) -> None:
+        # A truncated JPEG (no EOI) takes the cap-bounded low-confidence
+        # fallback; bytes skipped under that span count as masked (§9.4).
+        truncated = (
+            b"\xff\xd8\xff" + b"\xff\xda" + (5).to_bytes(2, "big")
+            + b"\x01\x00\x00" + b"\x11" * 32
+        )
+        image = b"\x00" * 512 + truncated
         result = scan(image, safety_cap=1 << 20, alignment=512)
         assert result.stats is not None
         assert result.stats.recovered >= 1

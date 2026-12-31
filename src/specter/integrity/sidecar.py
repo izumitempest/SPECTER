@@ -27,7 +27,10 @@ def write_sidecar(path: str | Path, chunk_hashes: tuple[bytes, ...] | list[bytes
     path = Path(path)
     blob = b"".join(chunk_hashes)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(blob)
+    with tmp.open("wb") as fh:
+        fh.write(blob)
+        fh.flush()
+        os.fsync(fh.fileno())
     os.replace(tmp, path)
     return path
 

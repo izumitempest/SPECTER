@@ -13,7 +13,8 @@ def _case_db(tmp: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(tmp / "t.db"))
     conn.row_factory = sqlite3.Row
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS blobs (sha256 TEXT PRIMARY KEY, storage_path TEXT, size INTEGER, refcount INTEGER, status TEXT)"
+        "CREATE TABLE IF NOT EXISTS blobs "
+        "(sha256 TEXT PRIMARY KEY, storage_path TEXT, size INTEGER, refcount INTEGER, status TEXT)"
     )
     return conn
 

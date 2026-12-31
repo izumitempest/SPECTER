@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Audit log — SPECTER console{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Case</h2>
+      <span class="note">One chain per case. Verification is a full re-walk.</span>
+    </div>
+    <form method="get" action="/audit" class="button-row">
+      <label for="case">Case
+        <select id="case" name="case">
+          <option value="">choose a case</option>
+          {% for case in cases %}
+            <option value="{{ case.id }}" {% if selected_case == case.id %}selected{% endif %}>
+              {{ case.name }}
+            </option>
+          {% endfor %}
+        </select>
+      </label>
+      <button class="button" type="submit">Show chain</button>
+    </form>
+    {% if selected_case %}
+      <form method="post" action="/audit/verify" class="button-row">
+        <input type="hidden" name="case" value="{{ selected_case }}" />
+        <button class="button button--quiet" type="submit">Verify chain now</button>
+        {% if chain_report %}
+          {% if chain_report.ok %}
+            <span class="chip chip--ok">chain verified, {{ chain_report.entries }} entries</span>
+          {% else %}
+            <span class="chip chip--crit">broken at seq {{ chain_report.first_break_seq }}</span>
+          {% endif %}
+          <span class="note">{{ chain_report.detail }}</span>
+        {% endif %}
+      </form>
+    {% endif %}
+  </section>
+
+  {% if selected_case %}
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Entries</h2><span class="note">{{ entries | length }} entries</span>
+      </div>
+      {% if entries %}
+        <div class="table-wrap">
+          <table class="grid">
+            <caption>
+              Each row's entry hash is recomputed from its stored payload. A local chain
+              proves that the log is self-consistent; it does not prove the database was
+              not replaced wholesale, because the same program can rebuild both.
+            </caption>
+            <thead>
+              <tr><th>Seq</th><th>Actor</th><th>Role</th><th>Action</th><th>Entry hash</th>
+                <th>Recorded</th></tr>
+            </thead>
+            <tbody>
+              {% for entry in entries %}
+                <tr>
+                  <td class="num">{{ entry.seq }}</td>
+                  <td>{{ entry.actor }}</td>
+                  <td>{{ entry.actor_role }}</td>
+                  <td>{{ entry.action }}</td>
+                  <td class="mono">{{ entry.entry_hash[:16] }}…</td>
+                  <td class="mono">{{ entry.recorded_at }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="empty">No entries in this case yet.</div>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

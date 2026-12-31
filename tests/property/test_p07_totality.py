@@ -47,7 +47,7 @@ def _call_all_parsers(data: bytes, safety_cap: int) -> None:
     for parser in PARSERS:
         # Rejections and recoveries are fine; GIL-safe means never raising.
         r = parser(data, 0, safety_cap)
-        assert r is None or r.end <= max(safety_cap, len(data))
+        assert r is None or (r.offset == 0 and r.end <= len(data) and r.length <= safety_cap)
 
 
 if HAS_HYPOTHESIS:

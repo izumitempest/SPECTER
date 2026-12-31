@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Triage Findings — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/cases/{{ case_id }}">
+    <button class="button button--quiet" type="submit">Back to case</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Triage Findings</h2>
+      <span class="note">
+        Keyword and regex search findings across all artifacts in this case.
+        Each finding records the artifact, byte offset, length, and a detail
+        string describing the match (§10.3).
+      </span>
+    </div>
+
+    {% if findings %}
+      <div class="table-wrap">
+        <table class="grid">
+          <caption>
+            Findings are ordered by byte offset within each artifact. Click an
+            artifact ID to inspect its full details.
+          </caption>
+          <thead>
+            <tr>
+              <th>Artifact</th><th>Type</th><th>Kind</th><th>Offset</th>
+              <th>Length</th><th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in findings %}
+              <tr>
+                <td class="num">{{ f.artifact_id }}</td>
+                <td class="mono">{{ f.image_path }}</td>
+                <td class="mono">{{ f.kind }}</td>
+                <td class="num">{{ f.offset }}</td>
+                <td class="num">{{ f.length }}</td>
+                <td class="mono">{{ f.detail }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">
+        No triage findings yet. Run a search with
+        <code>specter triage-search &lt;case&gt; &lt;image&gt; --literal TERM</code>
+        or <code>--regex PATTERN</code> to populate findings.
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

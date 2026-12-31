@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Loose Files — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/cases/{{ case_id }}">
+    <button class="button button--quiet" type="submit">Back to case</button>
+  </form>
+{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Loose Files</h2>
+      <span class="note">
+        Loose files are individual files imported from a live triage collection.
+        Each file's signature is compared to its extension; disagreements are
+        flagged as mismatches (§10.2). ZIP/OOXML containers are refined to
+        docx/xlsx/pptx via their ``[Content_Types].xml``.
+      </span>
+    </div>
+
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Import a loose file</h2>
+        <span class="note">Path on this machine. The file is read and its bytes
+        stored as a content-addressed blob.</span>
+      </div>
+      <form method="post" action="/cases/{{ case_id }}/loose-file">
+        <div class="field">
+          <label for="path">File path</label>
+          <input id="path" name="path" required autocomplete="off" />
+          <span class="hint">
+            Absolute path to a file on this machine. The file's signature is
+            detected from its magic bytes and compared to its extension.
+          </span>
+        </div>
+        <button class="button" type="submit">Import</button>
+      </form>
+    </section>
+
+    {% if loose_files %}
+      <section class="panel">
+        <div class="panel__head"><h2>Imported Files</h2></div>
+        <div class="table-wrap">
+          <table class="grid">
+            <caption>
+              Each row is a loose file imported into this case. "Signature" is
+              the type detected from the file's magic bytes; "Extension" is the
+              file's extension. A mismatch means the signature disagrees with
+              the extension — treat such files with caution.
+            </caption>
+            <thead>
+              <tr>
+                <th>ID</th><th>Filename</th><th>Signature</th><th>Extension</th>
+                <th>Status</th><th>SHA-256</th><th>Imported</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for lf in loose_files %}
+                <tr>
+                  <td class="num">{{ lf.id }}</td>
+                  <td class="mono">{{ lf.filename }}</td>
+                  <td class="mono">{{ lf.signature or 'unknown' }}</td>
+                  <td class="mono">{{ lf.filename.split('.')[-1] if '.' in lf.filename else 'none' }}</td>
+                  <td>
+                    {% if lf.mismatch_flag %}
+                      <span class="chip chip--warn">mismatch</span>
+                    {% else %}
+                      <span class="chip chip--ok">ok</span>
+                    {% endif %}
+                  </td>
+                  <td class="mono">{{ lf.sha256[:16] }}…</td>
+                  <td class="mono">{{ lf.imported_at }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% else %}
+      <div class="empty">
+        No loose files imported yet. Use the form above to import a file.
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

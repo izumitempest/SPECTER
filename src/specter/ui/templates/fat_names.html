@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}FAT name matches — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/artifacts">
+    <button class="button button--quiet" type="submit">Back to artifacts</button>
+  </form>
+{% endblock %}
+{% block content %}
+  {% if fat_data.error %}
+    <section class="panel">
+      <div class="panel__head"><h2>FAT name matches</h2></div>
+      <div class="notice chip--crit" role="alert">
+        {{ fat_data.error }}
+      </div>
+      <p class="note">
+        The image could not be opened as a FAT volume. FAT name matching only
+        works on FAT12/FAT16/FAT32 volumes. Raw images without a FAT filesystem
+        have no directory entries to match against.
+      </p>
+    </section>
+  {% else %}
+    <section class="panel">
+      <div class="panel__head">
+        <h2>FAT name matches</h2>
+        <span class="note">
+          Image {{ image_id }}: {{ fat_data.summary.total }} artifact(s),
+          {{ fat_data.summary.matched }} matched to directory entries.
+        </span>
+      </div>
+      <div class="strip">
+        <div class="strip__cell"><div class="strip__label">Matched</div>
+          <div class="strip__value">{{ fat_data.summary.matched }}</div></div>
+        <div class="strip__cell"><div class="strip__label">Deleted-only</div>
+          <div class="strip__value">{{ fat_data.summary.deleted_only }}</div></div>
+        <div class="strip__cell"><div class="strip__label">Live-only</div>
+          <div class="strip__value">{{ fat_data.summary.live_only }}</div></div>
+        <div class="strip__cell"><div class="strip__label">Mixed</div>
+          <div class="strip__value">{{ fat_data.summary.mixed }}</div></div>
+        <div class="strip__cell"><div class="strip__label">Unmatched</div>
+          <div class="strip__value">{{ fat_data.summary.unmatched }}</div></div>
+      </div>
+      <p class="note">
+        An artifact overlapping a deleted entry's span is not necessarily that
+        file — fragmentation, slack space, and reuse all break the one-to-one
+        mapping. The match is a lead, reported with the entry's deleted state
+        so you can weigh it. Entries with no matching file are not shown here;
+        see the artifact list for the full picture.
+      </p>
+    </section>
+
+    {% if fat_data.matches %}
+      <section class="panel">
+        <div class="panel__head"><h2>Matched artifacts</h2></div>
+        <div class="table-wrap">
+          <table class="grid">
+            <caption>
+              Each row is a carved artifact matched to the FAT directory entry
+              whose byte range contains the artifact's offset. "Best entry" is
+              the tightest-fit entry containing the offset.
+            </caption>
+            <thead>
+              <tr>
+                <th>Type</th><th>Offset</th><th>Length</th><th>Confidence</th>
+                <th>FAT name</th><th>State</th><th>Cluster</th><th>Entry size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for match in fat_data.matches %}
+                <tr>
+                  <td class="mono">{{ match.type }}</td>
+                  <td class="num">{{ match.offset }}</td>
+                  <td class="num">{{ match.length }}</td>
+                  <td>
+                    {% if match.confidence == 'high' %}
+                      <span class="chip chip--ok">{{ match.confidence }}</span>
+                    {% elif match.confidence == 'low' %}
+                      <span class="chip chip--warn">{{ match.confidence }}</span>
+                    {% else %}
+                      <span class="chip">{{ match.confidence }}</span>
+                    {% endif %}
+                  </td>
+                  <td class="mono">
+                    {% if match.has_entry %}
+                      {{ match.entry_name }}
+                    {% else %}
+                      <span class="note">—</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if match.has_entry %}
+                      {% if match.entry_deleted %}
+                        <span class="chip chip--warn">deleted</span>
+                      {% else %}
+                        <span class="chip chip--ok">live</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="note">—</span>
+                    {% endif %}
+                  </td>
+                  <td class="num">
+                    {% if match.entry_cluster %}{{ match.entry_cluster }}{% else %}—{% endif %}
+                  </td>
+                  <td class="num">
+                    {% if match.entry_size is not none %}{{ match.entry_size }}{% else %}—{% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% else %}
+      <div class="empty">
+        No artifacts matched to FAT directory entries. This can happen when the
+        image is not a FAT volume, when no directory entries exist, or when no
+        carved artifact overlaps any entry's byte range.
+      </div>
+    {% endif %}
+  {% endif %}
+{% endblock %}

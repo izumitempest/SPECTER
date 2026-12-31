@@ -21,7 +21,7 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
         return None  # minimum header won't even fit — not a BMP
 
     declared = int.from_bytes(bytes(buf[offset + 2 : offset + 6]), "little")
-    if declared == 0:
+    if declared < 14:  # can't even hold the BMP header — frequently wrong in the wild (§9.2)
         return Recovery("bmp", offset, limit - offset, "low")
     if declared > cap or offset + declared > limit:
         return Recovery("bmp", offset, limit - offset, "low")

@@ -26,8 +26,8 @@ def parse(buf: bytes, offset: int, cap: int) -> Recovery | None:
     if offset + 5 > limit or bytes(buf[offset : offset + 5]) != SIGNATURE:
         return None
 
-    # Scan for every %%EOF within the window; take the LAST one (incremental
-    # saves append trailers; the newest one is the true parent trailer).
+    # The spec (§9.2) pins the *last* %%EOF within cap: incremental saves
+    # append new trailers, so an earlier %%EOF ends only an older trailer.
     last = buf.rfind(_EOF, offset, limit)
     if last == -1:
         # No EOF — truncated or garbage; report up to cap, low confidence.

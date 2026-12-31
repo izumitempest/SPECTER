@@ -6,7 +6,6 @@ init → image add → hash → carve → list, and the determinism invariant
 
 from __future__ import annotations
 
-import sys
 import zlib
 from pathlib import Path
 
@@ -26,7 +25,10 @@ def _png() -> bytes:
         )
 
     ihdr = chunk(b"IHDR", (1).to_bytes(4, "big") * 2 + b"\x08\x06\x00\x00\x00")
-    return b"\x89PNG\r\n\x1a\n" + ihdr + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b"")
+    return (
+        b"\x89PNG\r\n\x1a\n" + ihdr + chunk(b"IDAT", zlib.compress(b"\x00" * 64))
+        + chunk(b"IEND", b"")
+    )
 
 
 def _jpeg() -> bytes:

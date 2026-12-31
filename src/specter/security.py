@@ -8,6 +8,8 @@ this module is the shared, separately testable piece both build on.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import secrets
 from pathlib import Path
 
@@ -19,7 +21,6 @@ ARGON2_PARALLELISM = 1
 
 def hash_password(password: str) -> str:
     """Hash a password with argon2id at the pinned parameters."""
-    import argon2  # local import: CLI-only tools shouldn't require it
 
     from argon2 import PasswordHasher
 
@@ -52,8 +53,15 @@ def write_jwt_keyfile(path: str | Path) -> Path:
     already exists — the deployment secret must survive restarts (P-12)."""
     path = Path(path)
     if path.exists():
+        # Repair permissions on an existing keyfile (was created with a
+        # race or copied): the JWT secret is the deployment root secret.
+        with contextlib.suppress(OSError):  # best-effort: tighten an existing keyfile
+            path.chmod(0o600)
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(secrets.token_bytes(32))
-    path.chmod(0o600)
+    # Text (hex) secret written atomically with 0600 — the resolver reads
+    # it as UTF-8 text, so a binary keyfile would be unreadable forever.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(secrets.token_hex(32))
     return path

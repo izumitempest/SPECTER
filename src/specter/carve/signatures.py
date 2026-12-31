@@ -47,6 +47,8 @@ def default_signatures() -> list[Signature]:
         pe,
         png,
         sqlite_fmt,
+    )
+    from specter.carve.formats import (
         zip as zip_fmt,
     )
 

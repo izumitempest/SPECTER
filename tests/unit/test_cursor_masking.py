@@ -8,7 +8,6 @@ import zlib
 import specter.carve.signatures
 import specter.carve.types
 from specter.carve.scanner import scan
-from specter.carve.types import Recovery
 
 
 def _png() -> bytes:
@@ -63,7 +62,11 @@ def test_cursor_reports_masked_bytes() -> None:
                   signatures=specter.carve.signatures.default_signatures())
     sub = [r for r in result.recoveries if r.type == "png"]
     # The PNG magic lives inside the JPG recovery → JPG wins, PNG is dropped
-    assert not sub or result.stats is not None and result.stats.masked_bytes >= png_takeover.find(b"PNG")
+    assert (
+        not sub
+        or result.stats is not None
+        and result.stats.masked_bytes >= png_takeover.find(b"PNG")
+    )
 
 
 def test_attempted_lowconfidence_region_is_skipped() -> None:

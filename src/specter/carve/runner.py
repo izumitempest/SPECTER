@@ -1,0 +1,176 @@
+"""Shared carving pipeline used by the command line and the web console.
+
+The carve path is extracted here so that ``specter carve`` and the console run the
+same code, stage the same temporary files, and write the same audit entries. Before
+this module existed the console would have had to reimplement the pipeline, and the
+project already carried two divergent blob protocols (spec §4.1.2). One pipeline,
+one protocol.
+
+Pipeline, in order (spec §4.1.2, §9):
+
+1. Open the image read-only through the accessor (``mmap``).
+2. Scan it with the configured window, safety cap, and alignment.
+3. Stage each recovery into a temporary file and compute its SHA-256.
+4. In one ``BEGIN IMMEDIATE`` transaction: the blob row, the artifact row, and one
+   audit entry per artifact, then the ``job_finished`` entry.
+5. ``COMMIT``, then rename each staged file to its content address.
+
+A crash before the commit leaves orphan temporary files and no artifact rows. A
+crash after the commit leaves committed rows whose files may still be under their
+temporary names, which the store must repair on the next run.
+
+Known defects carried by this pipeline, recorded in ``critic-analysis/`` and Chapter 3
+of the report: the whole image is copied into a ``bytes`` object for the scan, every
+recovered payload is held in memory before anything is written, and several parsers
+record a recovery at the safety cap when structural validation fails. They are left
+unchanged here on purpose so that both entry points fail identically until they are
+fixed once, in one place.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from specter.audit import writer
+from specter.carve.mmap_accessor import ImageOpenError, open_image
+from specter.carve.scanner import scan
+from specter.carve.signatures import SIGNATURE_TABLE_VERSION
+from specter.carve.types import Recovery
+from specter.config import Settings
+from specter.triage.entropy import aggregate_entropy
+
+#: Local single-analyst identity used by both entry points (M0; auth hardens in M4).
+CLI_USER = "analyst"
+CLI_ROLE = "examiner"
+
+
+@dataclass(frozen=True)
+class CarveOutcome:
+    """Result of one carve run, for the caller to report."""
+
+    recoveries: list[Recovery]
+    blobs_written: int
+    audit_entries: int
+    blobs_dir: Path
+
+
+class CarveError(RuntimeError):
+    """Raised when the image cannot be opened or the disk fills while staging."""
+
+
+def blobs_dir(settings: Settings, case_id: int) -> Path:
+    return Path(settings.data_dir) / "cases" / str(case_id) / "blobs"
+
+
+def carve_image(
+    conn: sqlite3.Connection,
+    *,
+    settings: Settings,
+    case_id: int,
+    image_row: sqlite3.Row,
+    actor: str = CLI_USER,
+    actor_role: str = CLI_ROLE,
+) -> CarveOutcome:
+    """Carve one registered image and record the result.
+
+    ``image_row`` must carry ``id`` and ``path`` columns, which is the shape both the
+    command line and the console select.
+    """
+    image_id = int(image_row["id"])
+    path = str(image_row["path"])
+    blobs_dir_path = blobs_dir(settings, case_id)
+    blobs_dir_path.mkdir(parents=True, exist_ok=True)
+
+    try:
+        image = open_image(path)
+    except ImageOpenError as exc:
+        raise CarveError(str(exc)) from exc
+
+    with image:
+        result = scan(
+            bytes(image.data),
+            window=settings.scan_window,
+            safety_cap=settings.safety_cap,
+            alignment=settings.alignment,
+        )
+        payloads = [(r, bytes(image.data[r.offset:r.end])) for r in result.recoveries]
+
+    pending: list[tuple[Path, Path]] = []
+    staged: list[tuple[Recovery, str, int, str]] = []
+    bytes_written = 0
+    try:
+        for recovery, content in payloads:
+            sha = hashlib.sha256(content).hexdigest()
+            tmp = blobs_dir_path / f"carve_{secrets.token_hex(8)}.tmp"
+            tmp.write_bytes(content)
+            bytes_written += len(content)
+            pending.append((tmp, blobs_dir_path / sha))
+            entropy = aggregate_entropy(content)
+            staged.append((recovery, sha, len(content), json.dumps(entropy)))
+    except OSError as exc:
+        for tmp, _ in pending:
+            tmp.unlink(missing_ok=True)
+        raise CarveError(f"disk full while staging blobs (spec §4.1.3 pause_disk): {exc}") from exc
+
+    audit_entries = 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for recovery, sha, size_n, entropy_json in staged:
+            final = blobs_dir_path / sha
+            conn.execute(
+            "INSERT INTO blobs (sha256, storage_path, size, refcount, status) VALUES"
+            " (?, ?, ?, 1, 'active') ON CONFLICT (sha256) DO UPDATE SET"
+            " refcount = refcount + 1",
+            (sha, str(final), size_n),
+        )
+            conn.execute(
+            "INSERT INTO artifacts (image_id, type, offset, length, confidence,"
+            " content_sha256, entropy_profile, carved_at) VALUES (?, ?, ?, ?, ?, ?, ?,"
+            " datetime('now'))",
+            (image_id, recovery.type, recovery.offset, recovery.length,
+             recovery.confidence, sha, entropy_json),
+        )
+            writer.append(
+                conn,
+                case_id=case_id,
+                actor=actor,
+                actor_role=actor_role,
+                action="artifact_recovered",
+                target={"image": image_id},
+                config_snapshot={"sig_table": SIGNATURE_TABLE_VERSION},
+                data={"type": recovery.type, "offset": recovery.offset,
+                      "length": recovery.length, "confidence": recovery.confidence},
+            )
+            audit_entries += 1
+        writer.append(
+            conn,
+            case_id=case_id,
+            actor=actor,
+            actor_role=actor_role,
+            action="job_finished",
+            target={"image": image_id},
+            config_snapshot={"sig_table": SIGNATURE_TABLE_VERSION},
+            data={"recovered": len(result.recoveries)},
+        )
+        audit_entries += 1
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        for tmp, _ in pending:
+            tmp.unlink(missing_ok=True)
+        raise
+    for tmp, final in pending:
+        os.replace(tmp, final)
+
+    return CarveOutcome(
+        recoveries=list(result.recoveries),
+        blobs_written=bytes_written,
+        audit_entries=audit_entries,
+        blobs_dir=blobs_dir_path,
+    )

@@ -4,7 +4,7 @@
 
 ### 3.1 Introduction
 
-This chapter describes the analysis and design of SPECTER. It follows the literature review and answers a narrower question than the previous chapters: what system was built, why was it built this way, and how do its parts fit together. The chapter begins with an analysis of one closely related work, namely the greedy reassembly method of Memon and Pal (2006). It then describes the design methodology, the layered architecture, the run flow, the use cases, the data model, the module decomposition, the main design decisions, and the known defects that the self-assessment of this project identified.
+This chapter describes the analysis and design of SPECTER. It follows the literature review and answers a narrower question than the previous chapters: what system was built, why was it built this way, and how do its parts fit together. The chapter begins with an analysis of a closely related existing system, PhotoRec, and keeps the greedy reassembly method of Memon and Pal (2006) as a second, algorithmic comparison. It then describes the design methodology, the layered architecture, the run flow, the use cases, the data model, the module decomposition, the main design decisions, and the known defects that the self-assessment of this project identified.
 
 The chapter draws on two sources. The first is the frozen specification written before implementation began, held in `PROJECT.md` and organised into sections 0 to 21 with appendices. The second is the source tree under `src/specter/`, which contains 60 Python modules totalling about 2,500 lines. Where the specification and the implementation disagree, the chapter says so, because a student project report should record what was actually built rather than what was intended. Components that the specification plans but the code does not yet contain are labelled as proposed work.
 
@@ -22,17 +22,17 @@ The method is described in its documentation. PhotoRec ignores the file system a
 
 #### 3.2.2 PhotoRec: what the comparison shows
 
-Four differences matter for this project, and they are the reason a teaching implementation has something to add rather than nothing.
+PhotoRec's documentation describes its output in more detail than a first reading suggests, so the comparison is made against what the tool actually records rather than what a carver might be assumed to record.
 
-First, PhotoRec recovers bytes and says nothing about identity. Its output is a set of files named by type and, in practice, by a counter. There is no digest of the recovered content, no digest of the image it came from, and no record of which block of which image produced which file. SPECTER stores every recovered artifact under its SHA-256 digest, records the whole-image digest, and keeps the offset and length of the recovery, so a result can be checked against the source later.
+First, PhotoRec does record where a recovered file came from, but only by position. Recovered files are written into `recup_dir.1`, `recup_dir.2` and so on, and each filename begins with a letter, `f` for file and `b` for broken, followed by the file's location minus the partition offset divided by the sector size. A `report.xml` file records the sector size and the partition offset. That is a positional record, and it depends on the block size the program inferred before the scan. It is not an identity record: there is no digest of the recovered content and no digest of the image, so neither an examiner nor a test can confirm that the bytes written to disk are the bytes that were in the image at that position. SPECTER stores every recovered artifact under its SHA-256 digest, records the whole-image digest, and keeps the offset and length of the recovery, so a result can be checked against the source later.
 
-Second, PhotoRec keeps no audit trail of what the tool did. It does not record that a scan ran, on which image, by whom, or at what settings. SPECTER commits an audit entry with each recovered artifact inside the same database transaction as the artifact row, so the record of the work and the work itself cannot diverge.
+Second, PhotoRec can keep a log, but the log is not an evidence record. The documented command-line option `/log` creates or appends `photorec.log`, and it is off unless it is asked for. The log records what the program did; it does not identify who ran it, it is not coupled to a database transaction, and its entries are not linked to each other. SPECTER commits an audit entry with each recovered artifact inside the same database transaction as the artifact row, and the entries form a hash chain, so the record of the work and the work cannot diverge and a deleted row leaves a visible gap.
 
-Third, PhotoRec's recovery length is a fallback, not a measurement. Its documentation states that the recovered file is identical to or larger than the original when the data is unfragmented, which means the output carries no guarantee that the end of the file was found rather than the start of the next one. A carver built for teaching has to say which case applies, which is why SPECTER records a confidence level per recovery and why its evaluation reports byte-exact recovery and masking as separate numbers.
+Third, PhotoRec's recovery length is a fallback rather than a measurement. Its documentation states that when the data is not fragmented the recovered file is identical to or larger than the original, which means the output carries no guarantee that the end of the file was found rather than the start of the next one. The `b` prefix for broken files shows that the tool classifies some recoveries, but that classification is not published as a confidence value and it is not measured against ground truth. SPECTER records a confidence level per recovery and reports byte-exact recovery and masking as separate numbers, which is the comparison method Courrejou and Garfinkel (2011) set out.
 
-Fourth, PhotoRec supports E01 containers and SPECTER does not, so the comparator covers a container format this project has not implemented. That is a genuine gap in scope and it is recorded in Chapter 1 rather than defended.
+Fourth, PhotoRec reads EnCase E01 containers and raw DD images, while SPECTER reads only raw images, so the comparator covers a container format this project has not implemented. That is a genuine gap in scope and it is recorded in Chapter 1 rather than defended.
 
-The relationship is therefore selective. PhotoRec supplies the read-only, filesystem-agnostic premise and proof that the premise works at scale. It does not supply evidence identity, an audit trail, or an evaluation harness, and those three are what this project adds.
+The relationship is therefore selective. PhotoRec supplies the read-only, filesystem-agnostic premise, a positional record of each recovery, and proof that the premise works at scale. It does not supply content identity, an evidence-grade audit trail, or an evaluated recovery length, and those three are what this project adds.
 
 #### 3.2.3 Memon and Pal (2006): the algorithmic comparison
 
@@ -112,9 +112,9 @@ Table 3.1 describes the use cases. The implemented set is small on purpose. A st
 | --- | --- | --- | --- | --- |
 | UC-1 | Initialise environment | Examiner | Create the data directory, create the schema, write the keyfile | Implemented with defects: the keyfile is unreadable and the start-up path fails on the documented configuration |
 | UC-2 | Register image | Examiner | Insert an image row, make a verified copy, record file statistics | Implemented with defects: the recorded file statistics are never compared, so change detection is not enforced |
-| UC-3 | Hash image | Examiner | Compute the whole-image digest and per-chunk digests in the sidecar | Implemented and verified by the test suite |
+| UC-3 | Hash image | Examiner | Compute the whole-image digest and per-chunk digests in the sidecar | Implemented, covered by tests |
 | UC-4 | Carve image | Examiner | Scan for signatures, validate candidates, stage blobs, record artifacts and audit entries in one transaction | Implemented with defects: copies the image, claims the safety cap on failed validation, and omits the whole-image digest from the audit payload |
-| UC-5 | List artifacts | Examiner | Read back artifacts with type, offset, length, and confidence | Implemented and verified by the test suite |
+| UC-5 | List artifacts | Examiner | Read back artifacts with type, offset, length, and confidence | Implemented, covered by tests |
 | UC-6 | Verify audit chain | Examiner | Recompute every entry hash and report the first break | Proposed: `audit/chain.py` has the verification function and the tests exercise it, but no CLI command exposes it |
 | UC-7 | Export case manifest | Examiner | Write the manifest with image roots and the audit head | Proposed, `integrity/manifest.py` is a stub |
 | UC-8 | Search and filter artifacts | Examiner | Keyword search and known-file filtering | Proposed, `triage/search.py`, `triage/known.py` are stubs |
@@ -148,13 +148,13 @@ Table 3.2 lists the modules of the system, one responsibility each, and the laye
 | `security.py` | Cross-cutting | Keyfile bootstrap, unread by any command | Implemented with defects |
 | `carve/scanner.py` | Domain | Sliding window scan, parser dispatch, recovery records | Implemented with defects |
 | `carve/formats/` | Domain | Nine format parsers with structural validation | Implemented with defects |
-| `carve/signatures.py` | Domain | Signature table and its version | Implemented and verified by the test suite |
-| `carve/mmap_accessor.py` | Domain | Read-only memory-mapped image access | Implemented and verified by the test suite |
-| `integrity/hashing.py` | Domain | Whole-image and chunked SHA-256 | Implemented and verified by the test suite |
-| `integrity/sidecar.py` | Domain | Chunk digest sidecar file | Implemented and verified by the test suite |
+| `carve/signatures.py` | Domain | Signature table and its version | Implemented, covered by tests |
+| `carve/mmap_accessor.py` | Domain | Read-only memory-mapped image access | Implemented, covered by tests |
+| `integrity/hashing.py` | Domain | Whole-image and chunked SHA-256 | Implemented, covered by tests |
+| `integrity/sidecar.py` | Domain | Chunk digest sidecar file | Implemented, covered by tests |
 | `audit/chain.py`, `audit/writer.py` | Domain | Hash chain construction and append | Implemented with defects |
-| `triage/entropy.py` | Domain | Type-aware entropy measurement | Implemented and verified by the test suite |
-| `db.py` | Data | SQLite connection, pragmas, schema v1 | Implemented and verified by the test suite |
+| `triage/entropy.py` | Domain | Type-aware entropy measurement | Implemented, covered by tests |
+| `db.py` | Data | SQLite connection, pragmas, schema v1 | Implemented, covered by tests |
 | `store/blob.py` | Data | Content-addressed blob store with write-then-rename | Implemented with defects: two blob protocols exist and the CLI uses its own |
 | `jobs/manager.py`, `jobs/pool.py` | Application | Durable job table, background execution | Proposed: the manager exists but no command uses it, and the pool is a stub |
 | `triage/search.py`, `triage/known.py` | Domain | Keyword search, known-file filtering | Proposed, docstring only |
@@ -187,7 +187,7 @@ The self-assessment recorded in `critic-analysis/` found defects in the implemen
 
 First, the command line bypasses the job layer and the blob helper. `cmd_carve` in `cli.py` calls `carve.scan` directly and stages its own temporary files under `blobs/carve_<hex>.tmp`, while `store/blob.py` provides a store that uses `<sha256>.carving` as its temporary suffix. Two protocols now exist, and the job table is written but never consulted. The design intent, that a carve could be queued and resumed, is therefore not realised.
 
-Second, the carve path copies the image. `cli.py` passes `bytes(image.data)` to the scanner and builds a list of the payloads of every recovery before writing anything. Peak memory therefore rises with image size, which contradicts the bounded-memory goal. The evidence suite measures resident memory growing from about 26 MiB to about 1,370 MiB on a 120 MiB image, a factor of 2.74, and the full progression, together with the fix and its re-measurement, is reported in Chapter 4.
+Second, the carve path copies the image. `cli.py` passes `bytes(image.data)` to the scanner and builds a list of the payloads of every recovery before writing anything. Peak memory therefore rises with image size, which contradicts the bounded-memory goal. The evidence suite measures resident memory on a 500 MiB image at four points: about 26 MiB when the image is mapped, about 1,026 MiB after the copy, about 1,027 MiB after the scan, and about 1,370 MiB once every recovered payload is materialised, which is a peak of about 2.7 times the image size. Chapter 4 reports the full progression together with the throughput measurements that come with it. No fix has been applied to this defect at the time of writing, so Chapter 4 reports the measurement and the analysis rather than a before-and-after comparison; if the defect is fixed before submission the same script is rerun and both runs are reported.
 
 Third, the safety cap is used as a length even when validation fails. In the PE, BMP, JPEG, PDF, SQLite, and MP4 parsers, a candidate that fails structural checks is still recorded as a recovery whose length is the 50 MiB cap. The evidence suite measures the extent of the problem, including the offset-dependence of the PE parser, and Chapter 4 reports the figures. The cap protects the application from claiming an unbounded length; it does not by itself assert that the claimed bytes are a file.
 

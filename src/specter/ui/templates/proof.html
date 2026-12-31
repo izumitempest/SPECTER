@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Proof verification — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/artifacts">
+    <button class="button button--quiet" type="submit">Back to artifacts</button>
+  </form>
+{% endblock %}
+{% block content %}
+  {% if not proof_data.verified and proof_data.reason %}
+    <section class="panel">
+      <div class="panel__head"><h2>Proof verification</h2></div>
+      <div class="notice chip--crit" role="alert">
+        Cannot verify: {{ proof_data.reason }}
+      </div>
+      <p class="note">
+        Hash the image first (Merkle root is stored at hash time), then the
+        proof endpoint can verify any artifact's byte range against the
+        anchored root.
+      </p>
+    </section>
+  {% else %}
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Proof verification</h2>
+        <span class="note">
+          Artifact {{ artifact_id }} ({{ artifact_type }} at offset
+          {{ artifact_offset }}) · proof against §7.2
+        </span>
+      </div>
+      <div class="strip">
+        <div class="strip__cell">
+          <div class="strip__label">Byte-range hash</div>
+          <div class="strip__value chip {% if proof_data.range_hash_ok %}chip--ok{% else %}chip--crit{% endif %}">
+            {% if proof_data.range_hash_ok %}ok{% else %}mismatch{% endif %}
+          </div>
+        </div>
+        <div class="strip__cell">
+          <div class="strip__label">Merkle proofs</div>
+          <div class="strip__value chip {% if proof_data.all_proofs_ok %}chip--ok{% else %}chip--crit{% endif %}">
+            {% if proof_data.all_proofs_ok %}ok{% else %}failed{% endif %}
+          </div>
+        </div>
+        <div class="strip__cell">
+          <div class="strip__label">Overall</div>
+          <div class="strip__value chip {% if proof_data.verified %}chip--ok{% else %}chip--crit{% endif %}">
+            {% if proof_data.verified %}verified{% else %}failed{% endif %}
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="grid">
+          <caption>
+            The byte range [{{ proof_data.offset }}, {{ proof_data.offset + proof_data.length }})
+            is re-read from the image and SHA-256 compared to the stored digest.
+            Every chunk the range intersects is verified with a Merkle proof
+            against the anchored root.
+          </caption>
+          <thead>
+            <tr>
+              <th>Check</th><th>Expected</th><th>Actual</th><th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">Byte-range SHA-256</td>
+              <td class="mono">{{ proof_data.expected_sha[:16] }}…</td>
+              <td class="mono">{{ proof_data.actual_sha[:16] }}…</td>
+              <td>
+                <span class="chip {% if proof_data.range_hash_ok %}chip--ok{% else %}chip--crit{% endif %}">
+                  {% if proof_data.range_hash_ok %}match{% else %}mismatch{% endif %}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <section class="panel">
+        <div class="panel__head"><h2>Merkle proofs by chunk</h2></div>
+        <div class="table-wrap">
+          <table class="grid">
+            <caption>
+              Chunks {{ proof_data.first_chunk }} through {{ proof_data.last_chunk }}
+              intersect the artifact's byte range. Each leaf hash from the
+              sidecar is proven against the anchored root.
+            </caption>
+            <thead>
+              <tr><th>Chunk</th><th>Proof OK</th></tr>
+            </thead>
+            <tbody>
+              {% for cr in proof_data.chunk_results %}
+                <tr>
+                  <td class="num">{{ cr.chunk_index }}</td>
+                  <td>
+                    <span class="chip {% if cr.proof_ok %}chip--ok{% else %}chip--crit{% endif %}">
+                      {% if cr.proof_ok %}ok{% else %}failed{% endif %}
+                      {% if cr.reason %} ({{ cr.reason }}){% endif %}
+                    </span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="note">
+        {% if proof_data.verified %}
+          The artifact's byte range hashes to the stored digest, and every
+          intersecting chunk's Merkle proof verifies against the anchored root.
+          The recovered bytes are intact and match what was carved.
+        {% else %}
+          Verification failed. A byte-range hash mismatch means the stored
+          blob differs from the image's bytes at that offset. A Merkle proof
+          failure means the sidecar or image has been tampered with since
+          hashing.
+        {% endif %}
+      </p>
+    </section>
+  {% endif %}
+{% endblock %}

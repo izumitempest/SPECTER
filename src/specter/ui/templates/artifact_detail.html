@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Artifact {{ detail.artifact.id }} — SPECTER console{% endblock %}
+{% block actions %}
+  <form class="inline" method="get" action="/artifacts">
+    <button class="button button--quiet" type="submit">Back to artifacts</button>
+  </form>
+  <a href="/proof/{{ detail.artifact.id }}" class="button button--quiet">Verify proof</a>
+{% endblock %}
+{% block content %}
+  <section class="panel">
+    <div class="panel__head">
+      <h2>
+        {{ detail.artifact.type }}
+        {% if detail.artifact.confidence == 'high' %}
+          <span class="chip chip--ok">high confidence</span>
+        {% elif detail.artifact.confidence == 'low' %}
+          <span class="chip chip--warn">low confidence</span>
+        {% else %}
+          <span class="chip">{{ detail.artifact.confidence }} confidence</span>
+        {% endif %}
+      </h2>
+      <span class="note">Artifact {{ detail.artifact.id }} from case
+        <a href="/cases/{{ detail.artifact.case_id }}">{{ detail.artifact.case_id }}</a></span>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <caption>What the carve recorded for this recovery.</caption>
+        <tbody>
+          <tr><th>Offset in image</th><td class="num">{{ detail.artifact.offset }}</td></tr>
+          <tr><th>Recorded length</th><td class="num">{{ detail.artifact.length }}</td></tr>
+          <tr><th>Source image</th><td class="mono">{{ detail.artifact.image_path }}</td></tr>
+          <tr><th>Content SHA-256</th><td class="mono">{{ detail.artifact.content_sha256 }}</td></tr>
+          <tr><th>Stored bytes</th><td class="mono">{{ detail.artifact.storage_path }}</td></tr>
+          <tr><th>Stored size</th><td class="num">{{ detail.artifact.blob_size }}</td></tr>
+          <tr><th>Reference count</th><td class="num">{{ detail.artifact.refcount }}</td></tr>
+          <tr><th>Carved at</th><td class="mono">{{ detail.artifact.carved_at }}</td></tr>
+          <tr><th>Entropy check</th><td>
+            {% if entropy_check %}
+              <span style="font-family: var(--sp-font-mono);">
+                {% if entropy_check.anomalous %}
+                  <span class="chip chip--warn">{{ entropy_check.flag }}</span>
+                {% else %}
+                  <span class="chip chip--ok">within expected band</span>
+                {% endif %}
+                <span class="note"> · {{ entropy_check.detail }}</span>
+              </span>
+            {% else %}
+              <span class="note">not measured</span>
+            {% endif %}
+          </td></tr>
+          <tr><th>Entropy profile</th><td>
+            {% if entropy_profile %}
+              <span style="font-family: var(--sp-font-mono); font-size: 13px; line-height: 1.4;">
+                <span class="note">head {{ entropy_profile.head.mean or 0 | float }} · </span>
+                <span class="note">tail {{ entropy_profile.tail.mean or 0 | float }} · </span>
+                <span class="note">majority {{ entropy_profile.majority.mean or 0 | float }}</span>
+              </span>
+              <br />
+              <span style="font-family: var(--sp-font-mono); font-size: 13px;">
+                {% for bin_count in entropy_profile.histogram %}
+                  <span style="display: inline-block; width: {{ 4 + (bin_count * 3) if bin_count else 1 }}px; height: 12px; background: var(--sp-border); border-right: 1px solid var(--sp-border-strong);"></span>
+                {% endfor %}
+              </span>
+              <span class="note" style="font-size: 11px;">16 bins, 0–8 bits/byte</span>
+            {% else %}
+              <span class="note">not measured</span>
+            {% endif %}
+          </td></tr>
+          <tr><th>Carved at (row)</th><td class="mono">{{ detail.artifact.carved_at }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">
+      The stored bytes are shown below as hex. They are never opened as their own file
+      type in the browser, because a recovered file is attacker-controlled bytes and a
+      browser parser is an attack surface (spec §11).
+    </p>
+  </section>
+
+  {% if hexview %}
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Hex view</h2>
+        <span class="note">
+          {{ hexview.shown }} of {{ hexview.total }} bytes
+          {% if hexview.truncated %}· the rest of the file is not shown{% endif %}
+        </span>
+      </div>
+      <div class="hex"><pre>{{ hexview.text }}</pre></div>
+    </section>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel__head">
+      <h2>Audit entries for this recovery</h2>
+      <span class="note">Matched by the hashed payload, not by a text search.</span>
+    </div>
+    {% if detail.audit %}
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>Seq</th><th>Actor</th><th>Action</th><th>Entry hash</th><th>Recorded</th></tr></thead>
+          <tbody>
+            {% for entry in detail.audit %}
+              <tr>
+                <td class="num">{{ entry.seq }}</td>
+                <td>{{ entry.actor }}</td>
+                <td>{{ entry.action }}</td>
+                <td class="mono">{{ entry.entry_hash[:16] }}…</td>
+                <td class="mono">{{ entry.recorded_at }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty">
+        No audit entry names this offset and length. That is a finding, not a rendering
+        problem: the carve path writes one entry per artifact, so a gap here means the
+        log was edited or the artifact was inserted by another route.
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}
