@@ -413,21 +413,19 @@ def persist_triage_findings(
             config_snapshot={},
             data={"findings_recorded": count},
         )
+        writer.append(
+            conn,
+            case_id=case_id,
+            actor=actor,
+            actor_role=actor_role,
+            action="triage_findings_recorded",
+            target={"case": case_id, "artifact": artifact_id},
+            config_snapshot={},
+            data={"findings_recorded": count},
+        )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
 
-    return count
-
-    writer.append(
-        conn,
-        case_id=case_id,
-        actor=actor,
-        actor_role=actor_role,
-        action="triage_findings_recorded",
-        target={"case": case_id, "artifact": artifact_id},
-        config_snapshot={},
-        data={"findings_recorded": count},
-    )
     return count

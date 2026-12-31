@@ -139,6 +139,55 @@ def test_delete_middle_breaks_chain(tmp_path: Path) -> None:
     conn.close()
 
 
+def test_persist_triage_findings_writes_audit_entry(tmp_path: Path) -> None:
+    """§8c co-commitment: triage findings rows must arrive with an audit entry.
+
+    Without the audit entry, a triage_findings row could exist with no audit
+    trail — exactly the audit gap this function was meant to close.
+    """
+    conn = _case_db(tmp_path)
+    conn.execute("BEGIN IMMEDIATE")
+    conn.execute(
+        "INSERT INTO images (id, case_id, path, size, registered_at) "
+        "VALUES (1, 1, '/tmp/image.raw', 1024, datetime('now'))"
+    )
+    conn.execute(
+        "INSERT INTO blobs (sha256, storage_path, size, refcount, status) "
+        "VALUES ('deadbeef', '/tmp/deadbeef', 64, 1, 'active')"
+    )
+    conn.execute(
+        "INSERT INTO artifacts (id, image_id, type, offset, length, confidence, "
+        "content_sha256, carved_at) VALUES (1, 1, 'jpg', 0, 64, 'high', "
+        "'deadbeef', datetime('now'))"
+    )
+    conn.execute("COMMIT")
+
+    from specter.evidence import persist_triage_findings
+    from specter.triage.search import TriageFinding
+
+    findings = [
+        TriageFinding(kind="keyword", offset=0, length=5, detail="hello"),
+    ]
+    count = persist_triage_findings(
+        conn, case_id=1, artifact_id=1, findings=findings,
+        actor="alice", actor_role="examiner",
+    )
+    assert count == 1
+
+    row = conn.execute(
+        "SELECT kind, offset, length FROM triage_findings WHERE artifact_id = 1"
+    ).fetchone()
+    assert row is not None and row["kind"] == "keyword"
+
+    report = verify(conn, 1)
+    assert report.ok, report.detail
+    entries = conn.execute(
+        "SELECT json_extract(payload, '$.action') AS action FROM audit_entries ORDER BY seq"
+    ).fetchall()
+    assert any(r["action"] == "triage_findings_recorded" for r in entries)
+    conn.close()
+
+
 def test_build_payload_structure_and_timestamp() -> None:
     p = build_payload(
         seq=3,
