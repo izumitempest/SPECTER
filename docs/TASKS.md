@@ -53,8 +53,16 @@ met *or* the optimization branch opened; density gate run at week 4–5 (P-09).
 | M1-4 | Defensive parsing: O(1) rejection rule (P-07) enforced by property tests; totality fuzz harness | §9.3, P-07, P-17 | [x] |
 | M1-5 | Cursor semantics: recovered *and* attempted regions skipped, cross-type nesting suppression, masking-rate counter | §9.4, P-08, E-06 | [x] |
 | M1-6 | Blob writer path: temp → commit → rename; writer materialization check; reader 5×20 ms ENOENT retry (E-04) | §4.1.2, E-04/E-04+ | [x] |
-| M1-7 | Corpora C1 (synthetic contiguous) + C2 (mtools FAT32, populate-then-delete), seeded scripts; golden scoring harness | §16.1 | [ ] |
-| M1-8 | Corpus C3 (adversarial list) + mutation fuzzer (P-17) — doubles as the P-09 density corpus | §16.1, §17, P-17 | [ ] |
+| M1-7 | Corpora C1 (synthetic contiguous) + C2 (mtools FAT32, populate-then-delete), seeded scripts; golden scoring harness | §16.1 | [x] |
+
+    PR #23 merged: C2 rewritten as genuine FAT32 volume in pure Python (no mtools). Valid boot sector with BPB, two FAT tables, root directory in cluster 2, FSInfo sector, backup boot sector. Deleted files have FAT clusters freed in both copies while original bytes remain for carving. Directory entry size uses logical_length. Benchmark scorer requires SHA-256 byte-exact match for true positives, partial recoveries reported separately with completeness ratio using logical_length. 38 tests pass (C1 5 + C2 15 + scoring 10), ruff clean.
+| M1-8 | Corpus C3 (adversarial list) + mutation fuzzer (P-17) — doubles as the P-09 density corpus | §16.1, §17, P-17 | [x] |
+
+    Changelog 0055: C3 rewritten with all §16.1 adversarial types including
+    JPEG EXIF thumbnail (E-01 state machine test), non-aligned headers,
+    manifest JSON with logical_length. Mutation fuzzer (P-17) creates
+    density corpus at controlled candidates/GB for P-09 gate. 12 tests
+    pass, ruff clean.
 | M1-9 | Throughput benchmark: §9.5 targets on reference hardware, cold/warm methodology, results as JSON | §9.5, §16.1 | [ ] |
 | M1-10 | Density gate: 10³–10⁵ candidates/GB sweep, ≥ 50% of clean throughput at 10⁴/GB | §9.5, P-09 | [ ] |
 
