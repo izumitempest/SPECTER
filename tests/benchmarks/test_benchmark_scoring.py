@@ -151,3 +151,16 @@ def test_mixed_tp_fp_fn():
     assert result["partial_recoveries"] == 1
     assert abs(result["precision"] - 0.5) < 1e-9
     assert abs(result["recall"] - (1 / 3)) < 1e-9
+
+
+def test_drop_caches_returns_structured_result():
+    """_drop_caches returns a dict with method and ok keys."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from benchmark_carve import _drop_caches  # noqa: E402
+
+    info = _drop_caches()
+    assert "method" in info
+    assert "ok" in info
+    assert isinstance(info["ok"], bool)
+    assert info["method"] in ("purge", "vmtouch", "pressure", "none")
+

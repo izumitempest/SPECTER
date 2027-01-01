@@ -17,9 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import os
 import subprocess
 import sys
 import time
@@ -191,13 +189,20 @@ def score_carve_results(recoveries, expected_artifacts):
         type_recs = [r for r in recoveries if r.get("type", "unknown") == etype]
         type_exps = expected_by_type.get(etype, [])
 
-        # TP: recoveries of this type matched as byte-exact (matched_recovered holds list indices)
-        type_rec_indices = [i for i, r in enumerate(recoveries) if r.get("type", "unknown") == etype]
+        # TP: recoveries of this type matched as byte-exact (matched_recovered
+        # holds list indices)
+        type_rec_indices = [
+            i for i, r in enumerate(recoveries)
+            if r.get("type", "unknown") == etype
+        ]
         tp_t = sum(1 for i in type_rec_indices if i in matched_recovered)
         fp_t = len(type_recs) - tp_t
 
         # FN: expected artifacts of this type not matched
-        fn_t = sum(1 for ei, exp in type_exps if (exp.get("offset"), ei) not in matched_expected_offsets)
+        fn_t = sum(
+            1 for ei, exp in type_exps
+            if (exp.get("offset"), ei) not in matched_expected_offsets
+        )
 
         type_precision = tp_t / (tp_t + fp_t) if (tp_t + fp_t) > 0 else 0.0
         type_recall = tp_t / (tp_t + fn_t) if (tp_t + fn_t) > 0 else 0.0
@@ -225,25 +230,49 @@ def score_carve_results(recoveries, expected_artifacts):
     }
 
 
-def _drop_caches():
+def _drop_caches(image_path: str | None = None):
     """Attempt to drop filesystem caches for cold-cache measurement.
 
-    On macOS without sudo, reads a large file to evict cached pages.
-    Falls back gracefully if no cache-dropping method is available.
+    On macOS without sudo there is no reliable way to evict a specific file
+    from the page cache. ``purge`` (system-wide cache flush) requires root;
+    ``vmtouch -e`` may not be installed. Falls back to reading pressure data
+    and records the limitation in the returned flag.
+
+    Returns a dict with ``method`` (what was attempted) and ``ok`` (whether
+    a genuine cache-dropping method was available).
     """
-    # Try reading a large file to evict page cache
+    result = {"method": "none", "ok": False}
+
+    # Try system-wide purge first (macOS; requires root, may fail without sudo)
+    try:
+        subprocess.run(["purge"], capture_output=True, timeout=30)
+        result["method"] = "purge"
+        result["ok"] = True
+        return result
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+
+    # Try vmtouch on the specific image file if available
+    if image_path:
+        try:
+            subprocess.run(["vmtouch", "-e", image_path],
+                           capture_output=True, timeout=30)
+            result["method"] = "vmtouch"
+            result["ok"] = True
+            return result
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+            pass
+
+    # Fallback: read pressure data (does not reliably evict a specific file)
     try:
         with open("/dev/zero", "rb") as f:
             f.read(1024 * 1024 * 1024)  # Read 1 GiB to pressure cache
+        result["method"] = "pressure"
+        result["ok"] = False
     except OSError:
         pass
 
-    # Try vmtouch if available
-    try:
-        subprocess.run(["vmtouch", "-e", "/dev/zero"], capture_output=True,
-                       timeout=5)
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        pass
+    return result
 
 
 def run_benchmark(args):
@@ -285,7 +314,9 @@ def run_benchmark(args):
         variants = ["default"]
         spaced_files = []
         if corpus_name == "C1" and args.c1_variant == "spaced":
-            spaced_files = [p for p in corpus_dir.glob("*spaced*.dd")] or [p for p in corpus_dir.glob("*gap*.dd")]
+            spaced_files = list(
+                corpus_dir.glob("*spaced*.dd")
+            ) or list(corpus_dir.glob("*gap*.dd"))
             if spaced_files:
                 variants = ["default", "spaced"]
 
@@ -294,26 +325,35 @@ def run_benchmark(args):
                 if not spaced_files:
                     continue
                 variant_path = spaced_files[0]
-                variant_manifests = [p for p in corpus_dir.glob("*spaced*.json")] or [p for p in corpus_dir.glob("*gap*.json")]
+                variant_manifests = list(
+                    corpus_dir.glob("*spaced*.json")
+                ) or list(corpus_dir.glob("*gap*.json"))
             else:
                 variant_path = image_path
                 variant_manifests = manifest_files
 
             for cache_mode in cache_modes:
-                # Drop caches for cold-cache runs
-                if cache_mode == "cold":
-                    _drop_caches()
-
-                label = f"{corpus_name}" + (f" [{variant}]" if len(variants) > 1 else "") + f" ({cache_mode})"
+                label = (
+                    f"{corpus_name}"
+                    + (f" [{variant}]" if len(variants) > 1 else "")
+                    + f" ({cache_mode})"
+                )
                 print(f"Processing {label}: {variant_path}")
 
-                # Register and hash
+                # Register and hash — this reads the whole image into cache.
                 image_id = _register_and_hash(conn, settings, variant_path)
 
                 # Get image_row for carve
                 image_row = conn.execute(
                     "SELECT id, path, size FROM images WHERE id = ?", (image_id,)
                 ).fetchone()
+
+                # Drop caches for cold-cache runs *after* hashing so the carve
+                # itself runs cold. On macOS without sudo this is best-effort;
+                # the result records which method was attempted.
+                cache_info = {"method": "n/a", "ok": False}
+                if cache_mode == "cold":
+                    cache_info = _drop_caches(str(variant_path))
 
                 # Run carve
                 result = _carve_and_measure(conn, settings, image_id, image_row)
@@ -333,13 +373,19 @@ def run_benchmark(args):
                 scan_stats = result.get("scan_stats") or {}
                 scanner_mb_per_s = scan_stats.get("throughput_mb_per_s", 0.0)
                 masked_bytes = scan_stats.get("masked_bytes", 0)
-                bytes_scanned = scan_stats.get("bytes_scanned", image_size_mb * 1024 * 1024)
+                bytes_scanned = scan_stats.get(
+                    "bytes_scanned", image_size_mb * 1024 * 1024
+                )
                 masking_rate = masked_bytes / bytes_scanned if bytes_scanned > 0 else 0.0
 
                 # End-to-end throughput
                 end_to_end_mb_per_s = image_size_mb / result["elapsed_s"]
 
-                run_key = f"{corpus_name}" + (f"_{variant}" if len(variants) > 1 else "") + f"_{cache_mode}"
+                run_key = (
+                    f"{corpus_name}"
+                    + (f"_{variant}" if len(variants) > 1 else "")
+                    + f"_{cache_mode}"
+                )
 
                 corpus_result = {
                     "image_path": str(variant_path),
@@ -354,6 +400,7 @@ def run_benchmark(args):
                     "masking_rate": masking_rate,
                     "masked_bytes": masked_bytes,
                     "bytes_scanned": bytes_scanned,
+                    "cache_info": cache_info,
                     "recoveries": result["recoveries"],
                     "recovery_count": result["count"],
                     "scoring": scoring,

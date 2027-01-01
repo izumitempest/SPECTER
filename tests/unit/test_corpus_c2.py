@@ -128,6 +128,20 @@ def test_c2_fat32_boot_sector(tmp_path: Path) -> None:
     assert backup_sector == 6
 
 
+def test_c2_mtools_mountable_boot_sector(tmp_path: Path) -> None:
+    """Sectors per track and heads are non-zero so mtools can mount the volume."""
+    m = _run_generator(tmp_path)
+    image_data = Path(m["image_path"]).read_bytes()
+
+    # Sectors per track at 0x18 must be non-zero (was 0 before fix)
+    spt = struct.unpack_from("<H", image_data, 0x18)[0]
+    assert spt != 0, "Sectors per track must be non-zero for mtools compatibility"
+
+    # Number of heads at 0x1A must be non-zero (was 0 before fix)
+    heads = struct.unpack_from("<H", image_data, 0x1A)[0]
+    assert heads != 0, "Number of heads must be non-zero for mtools compatibility"
+
+
 def test_c2_fsinfo_sector(tmp_path: Path) -> None:
     """FSInfo sector (sector 1) has valid signatures and structure."""
     m = _run_generator(tmp_path)
