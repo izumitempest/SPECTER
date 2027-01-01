@@ -132,8 +132,10 @@ def _fat32_boot_sector(
     struct.pack_into("<H", boot, 0x13, 0)  # Total sectors 16 (0 for FAT32)
     boot[0x15] = MEDIA_DESCRIPTOR  # Media descriptor
     struct.pack_into("<H", boot, 0x16, 0)  # Sectors per FAT 16 (0 for FAT32)
-    struct.pack_into("<H", boot, 0x18, 0)  # Sectors per track
-    struct.pack_into("<H", boot, 0x1A, 0)  # Number of heads
+    # Set sectors per track and heads to non-zero so the volume is mountable
+    # by standard FAT32 tools (mtools, fsck_msdos, etc.)
+    struct.pack_into("<H", boot, 0x18, 63)  # Sectors per track
+    struct.pack_into("<H", boot, 0x1A, 255)  # Number of heads
     struct.pack_into("<I", boot, 0x1C, hidden_sectors)  # Hidden sectors
     struct.pack_into("<I", boot, 0x20, total_sectors)  # Total sectors 32
     struct.pack_into("<I", boot, 0x24, sectors_per_fat)  # Sectors per FAT 32

@@ -40,6 +40,7 @@ import shutil
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from specter.audit import writer
 from specter.carve.mmap_accessor import ImageOpenError, open_image
@@ -62,6 +63,7 @@ class CarveOutcome:
     blobs_written: int
     audit_entries: int
     blobs_dir: Path
+    scan_stats: dict[str, object] | None = None
 
 
 class CarveError(RuntimeError):
@@ -123,6 +125,17 @@ def carve_image(
             safety_cap=settings.safety_cap,
             alignment=settings.alignment,
         )
+        scan_stats = {
+            "elapsed_s": result.stats.elapsed_s,
+            "bytes_scanned": result.stats.bytes_scanned,
+            "window_count": result.stats.window_count,
+            "candidates_seen": result.stats.candidates_seen,
+            "candidates_rejected_o1": result.stats.candidates_rejected_o1,
+            "candidates_parsed": result.stats.candidates_parsed,
+            "recovered": result.stats.recovered,
+            "masked_bytes": result.stats.masked_bytes,
+            "throughput_mb_per_s": result.stats.mb_per_s(),
+        } if result.stats else None
         try:
             for recovery in result.recoveries:
                 content = bytes(image.data[recovery.offset:recovery.end])
@@ -191,4 +204,5 @@ def carve_image(
         blobs_written=bytes_written,
         audit_entries=audit_entries,
         blobs_dir=blobs_dir_path,
+        scan_stats=cast(dict[str, object] | None, scan_stats),
     )
