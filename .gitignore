@@ -27,3 +27,7 @@ specter_data/
 # Local tool state (never committed)
 .v2c/
 .mimosa/
+
+# Generated corpus images (regeneratable from scripts)
+corpora/*/*.dd
+corpora/*/*.dd.json
