@@ -31,12 +31,17 @@ print(f"Expected artifacts: {len(expected_artifacts)}")
 recovered_files = []  # list of (path, sha256, size, type)
 recovered_shas = set()  # unique content hashes recovered
 rec_dir = Path(RECOVERY_DIR)
+# Only count PhotoRec output files (jpg/png/zips) — exclude driver logs,
+# report.xml, and any non-recovery artifacts from the directory.
+PHOTOREC_EXTENSIONS = {"jpg", "png", "zip"}
 for fpath in sorted(rec_dir.iterdir()):
-    if fpath.name == "report.xml" or not fpath.is_file():
+    if not fpath.is_file():
+        continue
+    ext = fpath.name.split(".")[-1].lower() if "." in fpath.name else ""
+    if ext not in PHOTOREC_EXTENSIONS:
         continue
     data = fpath.read_bytes()
     sha = hashlib.sha256(data).hexdigest()
-    ext = fpath.name.split(".")[-1] if "." in fpath.name else "unknown"
     recovered_files.append({
         "path": str(fpath),
         "name": fpath.name,

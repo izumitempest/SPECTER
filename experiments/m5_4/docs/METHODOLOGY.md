@@ -16,6 +16,8 @@ offsets.
 - **macOS**: 26.7.3 Build 25G342, MacBookPro16,2, 8 CPU, 8GB RAM
 - **C2 image**: `corpora/C2/c2.dd` (293,601,284 bytes, SHA-256
   `fc15c60abf7892f95a162805e740ee1448efb5784121a4ef02703a186d8d1c54`)
+  (manifest `image_size` records 293,601,280 bytes; actual file is
+  293,601,284 bytes — SHA-256 matches).
 
 ## PhotoRec Automation
 

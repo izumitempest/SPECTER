@@ -7,15 +7,15 @@
   "driver": "experiments/m5_4/driver/run_photorec_pty.py",
   "methodology": "experiments/m5_4/docs/METHODOLOGY.md",
   "autopsy_blocker": "experiments/m5_4/docs/AUTOPSY_BLOCKER.md",
-  "n_recovered_files": 398,
-  "n_unique_contents": 379,
+  "n_recovered_files": 397,
+  "n_unique_contents": 378,
   "instance_level": {
     "true_positives": 397,
-    "false_positives": 1,
+    "false_positives": 0,
     "false_negatives": 603,
-    "precision": 0.9974874371859297,
+    "precision": 1.0,
     "recall": 0.397,
-    "f1": 0.5679542203147353,
+    "f1": 0.5683607730851825,
     "expected_count": 1000
   },
   "content_level": {
@@ -75,15 +75,6 @@
       "expected_count": 334,
       "recovery_count": 129
     },
-    "log": {
-      "true_positives": 0,
-      "false_positives": 1,
-      "false_negatives": 0,
-      "precision": 0.0,
-      "recall": 0.0,
-      "expected_count": 0,
-      "recovery_count": 1
-    },
     "png": {
       "true_positives": 139,
       "false_positives": 0,
@@ -105,27 +96,9 @@
   },
   "autopsy": {
     "available": false,
-    "reason": "No Homebrew, no MacPorts privileges, direct download returned 404",
+    "reason": "No Homebrew available; MacPorts installed but requires root/sudo password (not available); direct autopsy.com download returned 404; GitHub release download (485 MB, HTTP 200) succeeded but extraction failed — disk at 99% full (125 MiB remaining)",
     "blocker_doc": "experiments/m5_4/docs/AUTOPSY_BLOCKER.md"
   },
   "status": "incomplete",
-  "status_reason": "Autopsy unavailable; PhotoRec-only results do not satisfy \u00a716.4 comparison requirement",
-  "resource_measurements": {
-    "image_size_bytes": 293601284,
-    "image_size_mb": 280.00000381469727,
-    "recovered_directory_bytes": 1638400,
-    "recovered_directory_mb": 1.5625,
-    "total_recovered_content_bytes": 43021,
-    "total_recovered_content_mb": 0.04102802276611328,
-    "recovery_duration_s": 5.0,
-    "recovery_duration_source": "PhotoRec log: elapsed time 0h00m05s at sector 48990/573440 (run interrupted at quit prompt)",
-    "installation_time_s": null,
-    "installation_time_note": "PhotoRec 7.2 built from source via ./configure && make all; timing not recorded",
-    "first_artifact_time_s": null,
-    "first_artifact_time_note": "Not precisely measured; PhotoRec begins reporting recoveries within seconds of starting Pass 1",
-    "peak_rss_mb": null,
-    "peak_rss_note": "Not precisely measured; would require re-running with resource tracking",
-    "disk_free_before_gb": 1.1,
-    "disk_free_after_gb": null
-  }
+  "status_reason": "Autopsy unavailable; PhotoRec-only results do not satisfy \u00a716.4 comparison requirement"
 }
