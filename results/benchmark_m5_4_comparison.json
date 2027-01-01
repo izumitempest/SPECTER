@@ -1,0 +1,66 @@
+{
+  "tool": "PhotoRec",
+  "version": "7.2",
+  "image": "/Users/izumi/Documents/Projects/Izumi/SPECTER/corpora/C2/c2.dd",
+  "image_sha256": "fc15c60abf7892f95a162805e740ee1448efb5784121a4ef02703a186d8d1c54",
+  "recovery_dir": "/tmp/m5_4_exp/photorec_output.5",
+  "n_recovered_files": 378,
+  "true_positives": 378,
+  "false_positives": 0,
+  "false_negatives": 622,
+  "partial_recoveries": 0,
+  "precision": 1.0,
+  "recall": 0.378,
+  "f1": 0.548621190130624,
+  "content_level": {
+    "expected_count": 1000,
+    "content_recovered": 472,
+    "content_not_recovered": 528,
+    "content_recall": 0.472
+  },
+  "deleted": {
+    "expected": 408,
+    "recovered": 402,
+    "not_recovered": 6,
+    "recall": 0.9852941176470589
+  },
+  "non_deleted": {
+    "expected": 592,
+    "recovered": 70,
+    "not_recovered": 522,
+    "recall": 0.11824324324324324
+  },
+  "per_type": {
+    "jpg": {
+      "true_positives": 165,
+      "false_positives": 0,
+      "false_negatives": 169,
+      "precision": 1.0,
+      "recall": 0.4940119760479042,
+      "expected_count": 334,
+      "recovery_count": 165
+    },
+    "png": {
+      "true_positives": 178,
+      "false_positives": 0,
+      "false_negatives": 155,
+      "precision": 1.0,
+      "recall": 0.5345345345345346,
+      "expected_count": 333,
+      "recovery_count": 178
+    },
+    "zip": {
+      "true_positives": 129,
+      "false_positives": 0,
+      "false_negatives": 204,
+      "precision": 1.0,
+      "recall": 0.38738738738738737,
+      "expected_count": 333,
+      "recovery_count": 129
+    }
+  },
+  "autopsy": {
+    "available": false,
+    "reason": "No Homebrew, no MacPorts privileges, direct download returned 404"
+  }
+}
