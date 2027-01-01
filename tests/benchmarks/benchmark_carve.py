@@ -252,21 +252,25 @@ def _drop_caches(image_path: str | None = None):
 
     # Try system-wide purge first (macOS; requires root, may fail without sudo)
     try:
-        subprocess.run(["purge"], capture_output=True, timeout=30)
-        result["method"] = "purge"
-        result["ok"] = True
-        return result
+        cp = subprocess.run(["purge"], capture_output=True, timeout=30)
+        if cp.returncode == 0:
+            result["method"] = "purge"
+            result["ok"] = True
+            return result
+        # Non-zero exit (e.g. Operation not permitted without root):
+        # cache was not dropped; record method but not ok.
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         pass
 
     # Try vmtouch on the specific image file if available
     if image_path:
         try:
-            subprocess.run(["vmtouch", "-e", image_path],
-                           capture_output=True, timeout=30)
-            result["method"] = "vmtouch"
-            result["ok"] = True
-            return result
+            cp = subprocess.run(["vmtouch", "-e", image_path],
+                                capture_output=True, timeout=30)
+            if cp.returncode == 0:
+                result["method"] = "vmtouch"
+                result["ok"] = True
+                return result
         except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
             pass
 
