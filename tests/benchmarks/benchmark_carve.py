@@ -126,6 +126,7 @@ def score_carve_results(recoveries, expected_artifacts):
     matched_recovered = set()      # recovery indices matched as TP
     matched_expected = set()       # (offset, ei) expected indices matched as TP
     partial_recoveries = []        # recoveries at expected offset but not byte-exact
+    partial_indices = set()        # recovery indices counted as partial
 
     for ri, rec in enumerate(recoveries):
         exp_list = expected_by_offset.get(rec["offset"], [])
@@ -165,6 +166,7 @@ def score_carve_results(recoveries, expected_artifacts):
                 "recovery_sha256": rec.get("sha256"),
                 "expected_sha256": exp.get("sha256"),
             })
+            partial_indices.add(ri)
 
     tp = len(matched_recovered)
     partial_count = len(partial_recoveries)
@@ -196,7 +198,12 @@ def score_carve_results(recoveries, expected_artifacts):
             if r.get("type", "unknown") == etype
         ]
         tp_t = sum(1 for i in type_rec_indices if i in matched_recovered)
-        fp_t = len(type_recs) - tp_t
+        # FP: recoveries of this type not matched and not partial — partials
+        # are reported separately, matching aggregate semantics
+        fp_t = sum(
+            1 for i in type_rec_indices
+            if i not in matched_recovered and i not in partial_indices
+        )
 
         # FN: expected artifacts of this type not matched
         fn_t = sum(

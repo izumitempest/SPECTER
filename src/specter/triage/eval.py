@@ -228,9 +228,13 @@ def evaluate_type(
 ) -> dict[str, Any]:
     """Evaluate one artifact type: ROC points, AUC, counts.
 
-    Sweeps the floor threshold across the entropy range [2.0, 8.0] and
-    computes TPR/FPR at each point. Ceiling is fixed at 8.0; flag_low/flag_high
-    come from TYPE_BANDS for the type.
+    Sweeps the floor threshold (flag_low types) or ceiling threshold
+    (flag_high types) across the entropy range [2.0, 8.0] and computes
+    TPR/FPR at each point. The other threshold stays at the TYPE_BANDS
+    value. flag_low/flag_high come from TYPE_BANDS for the type.
+
+    Returns ``auc`` as ``null`` when there are no normal (negative)
+    artifacts, since AUC is undefined without a negative class.
     """
     band = TYPE_BANDS.get(
         artifact_type,
@@ -244,15 +248,32 @@ def evaluate_type(
     n_anomalous = sum(1 for a in type_arts if a.label)
     n_normal = sum(1 for a in type_arts if not a.label)
 
-    # Sweep floor threshold from 2.0 to 8.0.
+    # Sweep the parameter that actually affects predictions for this type.
+    # flag_low types: varying floor changes tail/majority-low detection.
+    # flag_high types: varying ceiling changes majority-high detection.
+    if flag_high:
+        # Sweep ceiling from 2.0 to 8.0; floor fixed at band floor.
+        thresholds = [
+            2.0 + (8.0 - 2.0) * i / (n_thresholds - 1)
+            for i in range(n_thresholds)
+        ]
+        floors = [band["floor"]] * n_thresholds
+        ceilings = thresholds
+    else:
+        # Sweep floor from 2.0 to 8.0; ceiling fixed at band ceiling.
+        floors = [
+            2.0 + (8.0 - 2.0) * i / (n_thresholds - 1)
+            for i in range(n_thresholds)
+        ]
+        ceilings = [band["ceiling"]] * n_thresholds
+
     points: list[tuple[float, float]] = []
-    floors = [2.0 + (8.0 - 2.0) * i / (n_thresholds - 1) for i in range(n_thresholds)]
-    for fl in floors:
+    for fl, ce in zip(floors, ceilings, strict=False):
         tpr, fpr = _tpr_fpr(
             type_arts,
             artifact_type,
             fl,
-            8.0,
+            ce,
             bool(flag_low),
             bool(flag_high),
         )
@@ -262,7 +283,9 @@ def evaluate_type(
     points.insert(0, (0.0, 0.0))
     points.append((1.0, 1.0))
 
-    auc = _auc_from_points(points)
+    auc: float | None = None
+    if n_normal > 0:
+        auc = _auc_from_points(points)
 
     return {
         "type": artifact_type,
@@ -286,9 +309,9 @@ def evaluate_corpus(
     for atype in types:
         results[atype] = evaluate_type(artifacts, atype, n_thresholds=n_thresholds)
 
-    # Macro-average AUC.
-    aucs = [r["auc"] for r in results.values()]
-    results["macro_auc"] = mean(aucs) if aucs else 0.0
+    # Macro-average AUC over types with a defined AUC (n_normal > 0).
+    aucs = [r["auc"] for r in results.values() if r["auc"] is not None]
+    results["macro_auc"] = mean(aucs) if aucs else None
     results["n_types"] = len(types)
     results["n_artifacts"] = len(artifacts)
     return results
@@ -318,29 +341,47 @@ def bootstrap_auc_ci(
     if not type_arts:
         return {
             "type": artifact_type,
-            "auc": 0.0,
-            "ci_lower": 0.0,
-            "ci_upper": 0.0,
+            "auc": None,
+            "ci_lower": None,
+            "ci_upper": None,
             "n_bootstrap": n_bootstrap,
         }
 
     base_auc = evaluate_type(artifacts, artifact_type, n_thresholds=n_thresholds)[
         "auc"
     ]
+    if base_auc is None:
+        return {
+            "type": artifact_type,
+            "auc": None,
+            "ci_lower": None,
+            "ci_upper": None,
+            "n_bootstrap": n_bootstrap,
+        }
 
     boot_aucs: list[float] = []
     n = len(type_arts)
     for _ in range(n_bootstrap):
         sample = [rng.choice(type_arts) for _ in range(n)]
         auc = evaluate_type(sample, artifact_type, n_thresholds=n_thresholds)["auc"]
-        boot_aucs.append(auc)
+        if auc is not None:
+            boot_aucs.append(auc)
 
     boot_aucs.sort()
+    if not boot_aucs:
+        return {
+            "type": artifact_type,
+            "auc": base_auc,
+            "ci_lower": None,
+            "ci_upper": None,
+            "n_bootstrap": n_bootstrap,
+        }
+
     alpha = 1.0 - ci
     lower_idx = int(alpha / 2 * n_bootstrap)
     upper_idx = int((1 - alpha / 2) * n_bootstrap) - 1
-    lower_idx = max(0, min(lower_idx, n_bootstrap - 1))
-    upper_idx = max(0, min(upper_idx, n_bootstrap - 1))
+    lower_idx = max(0, min(lower_idx, len(boot_aucs) - 1))
+    upper_idx = max(0, min(upper_idx, len(boot_aucs) - 1))
 
     return {
         "type": artifact_type,
