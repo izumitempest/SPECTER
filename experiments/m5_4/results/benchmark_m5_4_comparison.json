@@ -1,0 +1,104 @@
+{
+  "tool": "PhotoRec",
+  "version": "7.2",
+  "image": "/Users/izumi/Documents/Projects/Izumi/SPECTER/corpora/C2/c2.dd",
+  "image_sha256": "fc15c60abf7892f95a162805e740ee1448efb5784121a4ef02703a186d8d1c54",
+  "recovery_dir": "/Users/izumi/Documents/Projects/Izumi/SPECTER/experiments/m5_4/raw_output",
+  "driver": "experiments/m5_4/driver/run_photorec_pty.py",
+  "methodology": "experiments/m5_4/docs/METHODOLOGY.md",
+  "autopsy_blocker": "experiments/m5_4/docs/AUTOPSY_BLOCKER.md",
+  "n_recovered_files": 397,
+  "n_unique_contents": 378,
+  "instance_level": {
+    "true_positives": 397,
+    "false_positives": 0,
+    "false_negatives": 603,
+    "precision": 1.0,
+    "recall": 0.397,
+    "f1": 0.5683607730851825,
+    "expected_count": 1000
+  },
+  "content_level": {
+    "expected_count": 1000,
+    "content_recovered": 472,
+    "content_not_recovered": 528,
+    "content_recall": 0.472
+  },
+  "deleted": {
+    "expected": 408,
+    "recovered": 402,
+    "not_recovered": 6,
+    "recall": 0.9852941176470589
+  },
+  "non_deleted": {
+    "expected": 592,
+    "recovered": 70,
+    "not_recovered": 522,
+    "recall": 0.11824324324324324
+  },
+  "per_type_content": {
+    "jpg": {
+      "true_positives": 165,
+      "false_positives": 0,
+      "false_negatives": 169,
+      "precision": 1.0,
+      "recall": 0.4940119760479042,
+      "expected_count": 334,
+      "recovery_count": 165
+    },
+    "png": {
+      "true_positives": 178,
+      "false_positives": 0,
+      "false_negatives": 155,
+      "precision": 1.0,
+      "recall": 0.5345345345345346,
+      "expected_count": 333,
+      "recovery_count": 178
+    },
+    "zip": {
+      "true_positives": 129,
+      "false_positives": 0,
+      "false_negatives": 204,
+      "precision": 1.0,
+      "recall": 0.38738738738738737,
+      "expected_count": 333,
+      "recovery_count": 129
+    }
+  },
+  "per_type_instance": {
+    "jpg": {
+      "true_positives": 129,
+      "false_positives": 0,
+      "false_negatives": 205,
+      "precision": 1.0,
+      "recall": 0.38622754491017963,
+      "expected_count": 334,
+      "recovery_count": 129
+    },
+    "png": {
+      "true_positives": 139,
+      "false_positives": 0,
+      "false_negatives": 204,
+      "precision": 1.0,
+      "recall": 0.40524781341107874,
+      "expected_count": 333,
+      "recovery_count": 139
+    },
+    "zip": {
+      "true_positives": 129,
+      "false_positives": 0,
+      "false_negatives": 204,
+      "precision": 1.0,
+      "recall": 0.38738738738738737,
+      "expected_count": 333,
+      "recovery_count": 129
+    }
+  },
+  "autopsy": {
+    "available": false,
+    "reason": "No Homebrew available; MacPorts installed but requires root/sudo password (not available); direct autopsy.com download returned 404; GitHub release download (485 MB, HTTP 200) succeeded but extraction failed — disk at 99% full (125 MiB remaining)",
+    "blocker_doc": "experiments/m5_4/docs/AUTOPSY_BLOCKER.md"
+  },
+  "status": "incomplete",
+  "status_reason": "Autopsy unavailable; PhotoRec-only results do not satisfy \u00a716.4 comparison requirement"
+}
