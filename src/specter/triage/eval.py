@@ -448,7 +448,7 @@ def evaluation_report(
                 "lower": cis[atype]["ci_lower"],
                 "upper": cis[atype]["ci_upper"],
                 "n_bootstrap": cis[atype]["n_bootstrap"],
-                "ci": cis[atype]["ci"],
+                "ci": cis[atype].get("ci"),
             }
 
     return {
