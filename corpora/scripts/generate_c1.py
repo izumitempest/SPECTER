@@ -191,6 +191,7 @@ def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026, gap: int =
         payload_size = rng.randint(min_size, max_size)
         payload = builder(seed + file_id, payload_size)
         logical_length = len(payload)
+        logical_sha256 = hashlib.sha256(payload).hexdigest()
         payload = _pad_to_alignment(payload, alignment)
         padded_length = len(payload)
 
@@ -206,7 +207,7 @@ def build_c1_image(image_path: Path, size_mib: int, seed: int = 2026, gap: int =
             "offset": offset,
             "logical_length": logical_length,
             "padded_length": padded_length,
-            "sha256": hashlib.sha256(payload).hexdigest(),
+            "sha256": logical_sha256,
         })
         file_id += 1
         current_offset = offset + padded_length + gap

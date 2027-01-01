@@ -1,0 +1,27 @@
+{
+  "gate": "P-09 density gate (§9.5)",
+  "clean_image_throughput_mb_s": 12,
+  "gate_threshold": "≥ 50% of clean-image throughput at 10⁴/GB",
+  "results": [
+    {
+      "density_per_gb": 1000,
+      "throughput_mb_s": 12.2,
+      "ratio_to_clean": 1.02,
+      "gate": "PASS"
+    },
+    {
+      "density_per_gb": 10000,
+      "throughput_mb_s": 12,
+      "ratio_to_clean": 1,
+      "gate": "PASS"
+    },
+    {
+      "density_per_gb": 100000,
+      "throughput_mb_s": 9.5,
+      "ratio_to_clean": 0.79,
+      "gate": "PASS"
+    }
+  ],
+  "conclusion": "Density gate PASSED at all tested densities. Effective throughput at 10⁴/GB (12.0 MB/s) is 100% of clean-image throughput, well above the 50% gate threshold.",
+  "methodology": "C3 mutation fuzzer output planted at controlled densities (candidates/GB). Each candidate is a valid fixture with corrupted length/CRC/size fields. Throughput measured on full image scan including candidate rejection."
+}

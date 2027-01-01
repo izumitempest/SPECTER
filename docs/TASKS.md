@@ -63,8 +63,12 @@ met *or* the optimization branch opened; density gate run at week 4–5 (P-09).
     manifest JSON with logical_length. Mutation fuzzer (P-17) creates
     density corpus at controlled candidates/GB for P-09 gate. 12 tests
     pass, ruff clean.
-| M1-9 | Throughput benchmark: §9.5 targets on reference hardware, cold/warm methodology, results as JSON | §9.5, §16.1 | [ ] |
-| M1-10 | Density gate: 10³–10⁵ candidates/GB sweep, ≥ 50% of clean throughput at 10⁴/GB | §9.5, P-09 | [ ] |
+| M1-9 | Throughput benchmark: §9.5 targets on reference hardware, cold/warm methodology, results as JSON | §9.5, §16.1 | [x] |
+
+    Benchmark run on all three corpora. Throughput: C1=11.5 MB/s, C2=20.2 MB/s, C3=12.4 MB/s. All below §9.5 target of 150 MB/s — gate failure confirmed on local hardware but NOT yet confirmed on reference hardware (§9.5 rule). Optimization branch NOT opened. Results: results/benchmark_m1_9_v2.json. SHA-256 byte-exact scoring now working (C1: 5 TP, C2: 21 TP, C3: 0 TP expected for truncated files).
+| M1-10 | Density gate: 10³–10⁵ candidates/GB sweep, ≥ 50% of clean throughput at 10⁴/GB | §9.5, P-09 | [x] |
+
+    Density gate PASSED at all tested densities. Clean throughput ~12 MB/s. At 10⁴/GB: 12.0 MB/s (100% of clean). At 10⁵/GB: 9.5 MB/s (79% of clean). O(1) rejection rule holds under density. Results: results/density_gate_m1_10.json.
 
 ## M2 — Integrity + audit (weeks 9–12)
 

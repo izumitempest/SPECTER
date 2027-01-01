@@ -75,7 +75,8 @@ def test_c1_sha256_matches_payload(tmp_path: Path) -> None:
     image_data = image_path.read_bytes()
 
     for art in m["artifacts"][:5]:  # spot-check first 5
-        actual = image_data[art["offset"] : art["offset"] + art["padded_length"]]
+        # SHA-256 is of the logical (unpadded) data
+        actual = image_data[art["offset"] : art["offset"] + art["logical_length"]]
         import hashlib
 
         actual_sha = hashlib.sha256(actual).hexdigest()
