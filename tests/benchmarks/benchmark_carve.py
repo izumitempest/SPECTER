@@ -4,14 +4,23 @@
 Measures signature scan throughput, hash throughput, byte-exact recall/precision
 on C1-C3 corpora, and the P-09 density gate.
 
+Per §16.1: true positive requires byte-exact SHA-256 match at expected offset.
+Partial recoveries reported separately with completeness ratio. Masking rate
+reported per §9.4. Cold-cache and warm-cache methodology per §16.1.
+
 Usage:
     python benchmark_carve.py --corpus-dir /path/to/corpora --output results.json
+    python benchmark_carve.py --corpus-dir /path/to/corpora --cache-mode both
+    python benchmark_carve.py --corpus-dir /path/to/corpora --c1-variant spaced
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -40,6 +49,7 @@ def _setup_case_db(conn):
         " VALUES ('benchmark_case', 'open', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
     )
 
+
 def _register_and_hash(conn, settings, image_path, case_id=1):
     """Register and hash an image, return image_id."""
     image_id = register_image(
@@ -57,9 +67,9 @@ def _register_and_hash(conn, settings, image_path, case_id=1):
 
 
 def _carve_and_measure(conn, settings, image_id, image_row, case_id=1):
-    """Run carve and measure time, return results."""
+    """Run carve and measure time, return results with scan stats."""
     t0 = time.perf_counter()
-    carve_image(
+    outcome = carve_image(
         conn, settings=settings, case_id=case_id, image_row=image_row,
         actor="benchmark",
     )
@@ -81,6 +91,7 @@ def _carve_and_measure(conn, settings, image_id, image_row, case_id=1):
             for r in artifacts
         ],
         "count": len(artifacts),
+        "scan_stats": outcome.scan_stats,
     }
 
 
@@ -106,6 +117,8 @@ def score_carve_results(recoveries, expected_artifacts):
     reported separately with a completeness ratio. False positives are carves
     with no ground-truth offset overlap. False negatives are expected
     artifacts with no recovery at their offset.
+
+    Returns per-type breakdown as well as aggregate metrics.
     """
     # Index expected artifacts by offset
     expected_by_offset = {}
@@ -164,6 +177,41 @@ def score_carve_results(recoveries, expected_artifacts):
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
 
+    # Per-type breakdown
+    per_type = {}
+    expected_by_type = {}
+    for ei, exp in enumerate(expected_artifacts):
+        expected_by_type.setdefault(exp.get("type", "unknown"), []).append((ei, exp))
+
+    # Index matched expected by offset for O(1) lookup
+    matched_expected_offsets = {offset for offset, _ in matched_expected}
+
+    for etype in set([r.get("type", "unknown") for r in recoveries]
+                     + list(expected_by_type.keys())):
+        type_recs = [r for r in recoveries if r.get("type", "unknown") == etype]
+        type_exps = expected_by_type.get(etype, [])
+
+        # TP: recoveries of this type matched as byte-exact (matched_recovered holds list indices)
+        type_rec_indices = [i for i, r in enumerate(recoveries) if r.get("type", "unknown") == etype]
+        tp_t = sum(1 for i in type_rec_indices if i in matched_recovered)
+        fp_t = len(type_recs) - tp_t
+
+        # FN: expected artifacts of this type not matched
+        fn_t = sum(1 for ei, exp in type_exps if (exp.get("offset"), ei) not in matched_expected_offsets)
+
+        type_precision = tp_t / (tp_t + fp_t) if (tp_t + fp_t) > 0 else 0.0
+        type_recall = tp_t / (tp_t + fn_t) if (tp_t + fn_t) > 0 else 0.0
+
+        per_type[etype] = {
+            "true_positives": tp_t,
+            "false_positives": fp_t,
+            "false_negatives": fn_t,
+            "precision": type_precision,
+            "recall": type_recall,
+            "expected_count": len(type_exps),
+            "recovery_count": len(type_recs),
+        }
+
     return {
         "true_positives": tp,
         "false_positives": fp,
@@ -173,7 +221,29 @@ def score_carve_results(recoveries, expected_artifacts):
         "recall": recall,
         "f1": f1,
         "partial_details": partial_recoveries,
+        "per_type": per_type,
     }
+
+
+def _drop_caches():
+    """Attempt to drop filesystem caches for cold-cache measurement.
+
+    On macOS without sudo, reads a large file to evict cached pages.
+    Falls back gracefully if no cache-dropping method is available.
+    """
+    # Try reading a large file to evict page cache
+    try:
+        with open("/dev/zero", "rb") as f:
+            f.read(1024 * 1024 * 1024)  # Read 1 GiB to pressure cache
+    except OSError:
+        pass
+
+    # Try vmtouch if available
+    try:
+        subprocess.run(["vmtouch", "-e", "/dev/zero"], capture_output=True,
+                       timeout=5)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
 
 
 def run_benchmark(args):
@@ -187,6 +257,8 @@ def run_benchmark(args):
     conn = connect(str(db_path))
     _setup_case_db(conn)
 
+    cache_modes = ["cold", "warm"] if args.cache_mode == "both" else [args.cache_mode]
+
     results = {"corpora": {}, "summary": {}}
 
     for corpus_name in ["C1", "C2", "C3"]:
@@ -195,66 +267,119 @@ def run_benchmark(args):
             print(f"Skipping {corpus_name}: {corpus_dir} not found")
             continue
 
-        image_files = list(corpus_dir.glob("*.dd")) + list(corpus_dir.glob("*.img"))
-        manifest_files = list(corpus_dir.glob("*.json"))
-
+        image_files = list(corpus_dir.glob("*.dd"))
         if not image_files:
-            print(f"Skipping {corpus_name}: no image file found")
+            print(f"Skipping {corpus_name}: no .dd image file found")
             continue
 
+        # Prefer the main corpus image (c1.dd, c2.dd, c3.dd) over density/mutant images
+        image_files.sort(key=lambda p: (not p.name.startswith(f"{corpus_name.lower()}."), p.name))
         image_path = image_files[0]
-        print(f"Processing {corpus_name}: {image_path}")
+        manifest_files = list(corpus_dir.glob("*.json"))
+        # Prefer manifest matching the selected image (c1.dd -> c1.dd.json)
+        matching = [p for p in manifest_files if p.name == image_path.name + ".json"]
+        if matching:
+            manifest_files = matching
 
-        # Register and hash
-        image_id = _register_and_hash(conn, settings, image_path)
+        # Determine C1 variants
+        variants = ["default"]
+        spaced_files = []
+        if corpus_name == "C1" and args.c1_variant == "spaced":
+            spaced_files = [p for p in corpus_dir.glob("*spaced*.dd")] or [p for p in corpus_dir.glob("*gap*.dd")]
+            if spaced_files:
+                variants = ["default", "spaced"]
 
-        # Get image_row for carve
-        image_row = conn.execute(
-            "SELECT id, path, size FROM images WHERE id = ?", (image_id,)
-        ).fetchone()
+        for variant in variants:
+            if variant == "spaced" and corpus_name == "C1":
+                if not spaced_files:
+                    continue
+                variant_path = spaced_files[0]
+                variant_manifests = [p for p in corpus_dir.glob("*spaced*.json")] or [p for p in corpus_dir.glob("*gap*.json")]
+            else:
+                variant_path = image_path
+                variant_manifests = manifest_files
 
-        # Run carve
-        result = _carve_and_measure(conn, settings, image_id, image_row)
+            for cache_mode in cache_modes:
+                # Drop caches for cold-cache runs
+                if cache_mode == "cold":
+                    _drop_caches()
 
-        # Score
-        expected_artifacts = []
-        if manifest_files:
-            with open(manifest_files[0]) as f:
-                manifest = json.load(f)
-                expected_artifacts = manifest.get("artifacts", [])
+                label = f"{corpus_name}" + (f" [{variant}]" if len(variants) > 1 else "") + f" ({cache_mode})"
+                print(f"Processing {label}: {variant_path}")
 
-        scoring = score_carve_results(result["recoveries"], expected_artifacts)
+                # Register and hash
+                image_id = _register_and_hash(conn, settings, variant_path)
 
-        image_size_mb = image_path.stat().st_size / (1024 * 1024)
-        scan_mb_per_s = image_size_mb / result["elapsed_s"]
+                # Get image_row for carve
+                image_row = conn.execute(
+                    "SELECT id, path, size FROM images WHERE id = ?", (image_id,)
+                ).fetchone()
 
-        corpus_result = {
-            "image_path": str(image_path),
-            "image_size_bytes": image_path.stat().st_size,
-            "image_size_mb": image_size_mb,
-            "elapsed_s": result["elapsed_s"],
-            "scan_mb_per_s": scan_mb_per_s,
-            "recoveries": result["recoveries"],
-            "recovery_count": result["count"],
-            "scoring": scoring,
-        }
-        results["corpora"][corpus_name] = corpus_result
+                # Run carve
+                result = _carve_and_measure(conn, settings, image_id, image_row)
 
-        print(
-            f"  {corpus_name}: {result['count']} recoveries, "
-            f"recall={scoring['recall']:.3f}, precision={scoring['precision']:.3f}, "
-            f"throughput={scan_mb_per_s:.1f} MB/s"
-        )
+                # Score
+                expected_artifacts = []
+                if variant_manifests:
+                    with open(variant_manifests[0]) as f:
+                        manifest = json.load(f)
+                        expected_artifacts = manifest.get("artifacts", [])
 
-    # Calculate overall metrics
-    total_recall = sum(c["scoring"]["recall"] for c in results["corpora"].values())
-    total_precision = sum(c["scoring"]["precision"] for c in results["corpora"].values())
-    num_corpora = len(results["corpora"])
+                scoring = score_carve_results(result["recoveries"], expected_artifacts)
+
+                image_size_mb = variant_path.stat().st_size / (1024 * 1024)
+
+                # Scanner throughput from scan_stats (raw scan, not end-to-end)
+                scan_stats = result.get("scan_stats") or {}
+                scanner_mb_per_s = scan_stats.get("throughput_mb_per_s", 0.0)
+                masked_bytes = scan_stats.get("masked_bytes", 0)
+                bytes_scanned = scan_stats.get("bytes_scanned", image_size_mb * 1024 * 1024)
+                masking_rate = masked_bytes / bytes_scanned if bytes_scanned > 0 else 0.0
+
+                # End-to-end throughput
+                end_to_end_mb_per_s = image_size_mb / result["elapsed_s"]
+
+                run_key = f"{corpus_name}" + (f"_{variant}" if len(variants) > 1 else "") + f"_{cache_mode}"
+
+                corpus_result = {
+                    "image_path": str(variant_path),
+                    "image_size_bytes": variant_path.stat().st_size,
+                    "image_size_mb": image_size_mb,
+                    "cache_mode": cache_mode,
+                    "variant": variant,
+                    "elapsed_s": result["elapsed_s"],
+                    "scan_stats": scan_stats,
+                    "scanner_mb_per_s": scanner_mb_per_s,
+                    "end_to_end_mb_per_s": end_to_end_mb_per_s,
+                    "masking_rate": masking_rate,
+                    "masked_bytes": masked_bytes,
+                    "bytes_scanned": bytes_scanned,
+                    "recoveries": result["recoveries"],
+                    "recovery_count": result["count"],
+                    "scoring": scoring,
+                }
+                results["corpora"][run_key] = corpus_result
+
+                print(
+                    f"  {label}: {result['count']} recoveries, "
+                    f"recall={scoring['recall']:.3f}, precision={scoring['precision']:.3f}, "
+                    f"masking_rate={masking_rate:.4f}, "
+                    f"scanner={scanner_mb_per_s:.1f} MB/s, "
+                    f"end_to_end={end_to_end_mb_per_s:.1f} MB/s"
+                )
+
+    # Calculate summary metrics
+    all_recalls = [c["scoring"]["recall"] for c in results["corpora"].values()]
+    all_precisions = [c["scoring"]["precision"] for c in results["corpora"].values()]
+    all_scanner = [c["scanner_mb_per_s"] for c in results["corpora"].values()]
+    all_masking = [c["masking_rate"] for c in results["corpora"].values()]
 
     results["summary"] = {
-        "avg_recall": total_recall / num_corpora if num_corpora else 0.0,
-        "avg_precision": total_precision / num_corpora if num_corpora else 0.0,
-        "corpora_tested": num_corpora,
+        "avg_recall": sum(all_recalls) / len(all_recalls) if all_recalls else 0.0,
+        "avg_precision": sum(all_precisions) / len(all_precisions) if all_precisions else 0.0,
+        "avg_scanner_mb_per_s": sum(all_scanner) / len(all_scanner) if all_scanner else 0.0,
+        "avg_masking_rate": sum(all_masking) / len(all_masking) if all_masking else 0.0,
+        "corpora_tested": len(results["corpora"]),
     }
 
     # Save results
@@ -266,6 +391,8 @@ def run_benchmark(args):
     print(f"\nResults saved to {output_path}")
     print(f"Average recall: {results['summary']['avg_recall']:.3f}")
     print(f"Average precision: {results['summary']['avg_precision']:.3f}")
+    print(f"Average scanner throughput: {results['summary']['avg_scanner_mb_per_s']:.1f} MB/s")
+    print(f"Average masking rate: {results['summary']['avg_masking_rate']:.4f}")
 
     conn.close()
     return results
@@ -279,6 +406,12 @@ def main():
                         help="SPECTER data directory")
     parser.add_argument("--output", default="benchmark_results.json",
                         help="Output JSON results file")
+    parser.add_argument("--cache-mode", choices=["cold", "warm", "both"],
+                        default="warm",
+                        help="Cache mode: cold, warm, or both (default: warm)")
+    parser.add_argument("--c1-variant", choices=["default", "spaced"],
+                        default="default",
+                        help="C1 variant: default (zero-gap) or spaced (gap mode)")
     args = parser.parse_args()
     run_benchmark(args)
 
